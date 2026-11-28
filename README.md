@@ -27,6 +27,7 @@
 | [`docs/tasks/11-sharing.md`](docs/tasks/11-sharing.md)                         | GRW-01: публичная ссылка на результат, HMAC-токен без миграции, OG-карточка на кириллице, каналы шаринга, приватность и откат.                            |
 | [`docs/tasks/12-content-batch.md`](docs/tasks/12-content-batch.md)             | CNT-02: 8 тем × 60 вопросов, партии «Советское кино» и «Песни и музыка», формат, факт-чек, импорт и откат.                                                |
 | [`docs/tasks/13-visual-themes.md`](docs/tasks/13-visual-themes.md)             | VIS-01: тематическое оформление — 9 палитр, возрастные профили разделов, сцены, `Topic.themeKey`, админка, контраст и откат.                              |
+| [`docs/design/theme-image-prompts.md`](docs/design/theme-image-prompts.md)     | VIS-02: промты сцен на 16 тем, негативы, чек-лист приёмки, производные, журнал замеров и подключение картинок.                                           |
 
 Макет арт-дирекшена: [`docs/prototypes/13-visual-themes.html`](docs/prototypes/13-visual-themes.html)
 — статичный прототип шапок пяти тем и карточек каталога, без сборки и внешних запросов.

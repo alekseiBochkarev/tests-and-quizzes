@@ -392,6 +392,168 @@ describe("декоративный слой", () => {
   });
 });
 
+describe("сцены VIS-02: кино, литература, магия", () => {
+  const STAGE_KEYS = ["cinema", "literature", "magic"] as const;
+  const STAGE_TOKENS = [
+    "--topic-stage-image",
+    "--topic-stage-image-set",
+    "--topic-stage-image-mobile-set",
+    "--topic-stage-overlay",
+    "--topic-stage-tint",
+    "--topic-stage-ink",
+    "--topic-stage-ink-soft",
+    "--topic-stage-muted",
+    "--topic-stage-accent",
+  ] as const;
+
+  it("сцена объявлена ровно у трёх тем, остальные живут на wash", () => {
+    for (const key of TOPIC_THEME_KEYS) {
+      const tokens = themeTokens(key);
+      const hasStage = tokens.has("--topic-stage-image");
+      const shouldHave = (STAGE_KEYS as readonly string[]).includes(key);
+
+      expect(hasStage, `тема ${key}: сцена ${shouldHave ? "обязательна" : "не нужна"}`).toBe(
+        shouldHave,
+      );
+
+      if (shouldHave) {
+        for (const name of STAGE_TOKENS) {
+          expect(tokens.has(name), `тема ${key}: нет токена ${name}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("файлы сцены только локальные, из папки своего ключа, с AVIF/WebP", () => {
+    for (const key of STAGE_KEYS) {
+      const tokens = themeTokens(key);
+      const image = requireToken(tokens, "--topic-stage-image", `темы «${key}»`);
+      const imageSet = requireToken(tokens, "--topic-stage-image-set", `темы «${key}»`);
+      const mobileSet = requireToken(
+        tokens,
+        "--topic-stage-image-mobile-set",
+        `темы «${key}»`,
+      );
+
+      expect(image, `тема ${key}: фолбэк — JPEG из public/themes`).toBe(
+        `url("/themes/${key}/stage.jpg")`,
+      );
+
+      expect(imageSet, `тема ${key}: 1600 px — из своей папки`).toContain(
+        `url("/themes/${key}/stage-1600.avif") type("image/avif")`,
+      );
+      expect(imageSet, `тема ${key}: 1600 px — WebP рядом с AVIF`).toContain(
+        `url("/themes/${key}/stage-1600.webp") type("image/webp")`,
+      );
+      expect(mobileSet, `тема ${key}: мобильный кроп 800 px, AVIF`).toContain(
+        `url("/themes/${key}/stage-800.avif") type("image/avif")`,
+      );
+      expect(mobileSet, `тема ${key}: мобильный кроп 800 px, WebP`).toContain(
+        `url("/themes/${key}/stage-800.webp") type("image/webp")`,
+      );
+
+      // Никаких внешних CDN: CSP не расширяем, ассеты — только из public/.
+      for (const value of [image, imageSet, mobileSet]) {
+        expect(value, `тема ${key}: внешний URL в сцене`).not.toMatch(/https?:\/\//i);
+      }
+    }
+  });
+
+  it("оверлей — три стопа, плотнее слева: заголовок стоит на тёмном/светлом поле", () => {
+    for (const key of STAGE_KEYS) {
+      const overlay = requireToken(
+        themeTokens(key),
+        "--topic-stage-overlay",
+        `темы «${key}»`,
+      );
+      const alphas = rgbaAlphas(overlay);
+
+      expect(overlay, `тема ${key}: ожидался linear-gradient`).toMatch(/^linear-gradient\(/);
+      expect(alphas.length, `тема ${key}: у оверлея должно быть три стопа`).toBe(3);
+
+      const [left = 0, middle = 0, right = 1] = alphas;
+
+      expect(left, `тема ${key}: слева оверлей самый плотный`).toBeGreaterThanOrEqual(0.85);
+      expect(
+        left >= middle && middle >= right,
+        `тема ${key}: плотность оверлея должна убывать слева направо (${alphas.join(", ")})`,
+      ).toBe(true);
+      // Правый край обязан остаться сценой, а не плоской заливкой.
+      expect(right, `тема ${key}: справа сцена должна просвечивать`).toBeLessThanOrEqual(0.15);
+    }
+  });
+
+  it("текст в шапке ≥ 7:1 на плотном участке сцены и ≥ 4.5:1 у акцента", () => {
+    for (const key of STAGE_KEYS) {
+      const tokens = themeTokens(key);
+      const tint = requireToken(tokens, "--topic-stage-tint", `темы «${key}»`);
+
+      const pairs = [
+        ["основной текст", requireToken(tokens, "--topic-stage-ink", `темы «${key}»`)],
+        ["текст soft", requireToken(tokens, "--topic-stage-ink-soft", `темы «${key}»`)],
+        ["вторичный текст", requireToken(tokens, "--topic-stage-muted", `темы «${key}»`)],
+      ] as const;
+
+      for (const [label, foreground] of pairs) {
+        const ratio = contrastRatioHex(foreground, tint);
+        expect(
+          ratio,
+          `${key}: ${label} ${foreground} на ${tint} = ${formatRatio(ratio)}:1, нужно ≥ ${TEXT_ON_TEXTURE_MIN}`,
+        ).toBeGreaterThanOrEqual(TEXT_ON_TEXTURE_MIN);
+      }
+
+      const accent = requireToken(tokens, "--topic-stage-accent", `темы «${key}»`);
+      const accentRatio = contrastRatioHex(accent, tint);
+      expect(
+        accentRatio,
+        `${key}: акцент ${accent} на ${tint} = ${formatRatio(accentRatio)}:1, нужно ≥ ${CONTRAST_MIN}`,
+      ).toBeGreaterThanOrEqual(CONTRAST_MIN);
+    }
+  });
+
+  it("шапка темы подменяет токены текста и включает сцену, знак скрыт", () => {
+    /**
+     * У селектора несколько правил: основное, мобильное (`@media max-width`)
+     * и печатное. Берём то, где объявлен нужный признак: токены сцены —
+     * у основного, `display` — у правила скрытия знака.
+     */
+    const findRule = (selector: string, marker: string): ReadonlyMap<string, string> => {
+      for (const body of ruleBodies(CSS, selector)) {
+        const decls = declarations(body);
+        if (decls.has(marker)) return decls;
+      }
+      throw new Error(`В app/globals.css нет правила ${selector} с ${marker}`);
+    };
+
+    for (const key of STAGE_KEYS) {
+      const hero = findRule(`[data-topic-theme="${key}"] .topic-hero`, "--color-ink");
+      const art = findRule(`[data-topic-theme="${key}"] .topic-hero-art`, "display");
+
+      expect(hero.get("--color-ink"), `тема ${key}: светлый/тёмный основной текст`).toBe(
+        "var(--topic-stage-ink)",
+      );
+      expect(hero.get("--color-ink-soft"), `тема ${key}: текст soft`).toBe(
+        "var(--topic-stage-ink-soft)",
+      );
+      expect(hero.get("--color-muted"), `тема ${key}: вторичный текст`).toBe(
+        "var(--topic-stage-muted)",
+      );
+      expect(hero.get("--color-accent"), `тема ${key}: акцент поверх сцены`).toBe(
+        "var(--topic-stage-accent)",
+      );
+
+      expect(hero.get("min-height"), `тема ${key}: у сцены задана высота`).toBeDefined();
+      expect(hero.get("margin-inline"), `тема ${key}: сцена идёт в край контейнера`).toBe("-1rem");
+
+      expect(hero.get("background-image"), `тема ${key}: сцена не подключена`).toContain(
+        "var(--topic-stage-image-set)",
+      );
+
+      expect(art.get("display"), `тема ${key}: SVG-знак должен уступить сцене`).toBe("none");
+    }
+  });
+});
+
 describe("самопроверка порогов", () => {
   it("светлый акцент на белом не проходит AA — значит проверка способна упасть", () => {
     // #ffe08a на белом — 1.38:1: если бы формула считала неправильно,
