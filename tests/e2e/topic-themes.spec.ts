@@ -29,6 +29,12 @@ const HERO_TOPICS = [
   { slug: "harry-potter", title: "Гарри Поттер", theme: "magic" },
 ] as const;
 
+/**
+ * VIS-02: у этих тем шапка — фотографическая сцена (фон в CSS), а SVG-знак
+ * уровня B скрыт. Остальные темы уровня B продолжают рисовать SVG-сцену.
+ */
+const STAGE_THEMES = new Set(["cinema", "literature", "magic"]);
+
 /** Темы уровня A: акцент, знак и полоса, без сцены. */
 const FLAT_TOPICS = [
   { slug: "history", title: "История", theme: "history" },
@@ -154,13 +160,44 @@ test.describe("страница темы, уровень B", () => {
       const hero = page.locator(".topic-hero");
       await expect(hero, "шапка темы должна быть").toBeVisible();
 
-      const scene = hero.locator("svg.topic-hero-art");
-      await expect(scene, "сцена в шапке").toBeVisible();
+      if (STAGE_THEMES.has(topic.theme)) {
+        // VIS-02: сцена — фон CSS, декоративный SVG уступает ей место.
+        await expect(
+          hero.locator("svg.topic-hero-art"),
+          "SVG-знак у фотографической сцены скрыт",
+        ).toBeHidden();
 
-      // Сцена — собственная inline-SVG: ни внешних файлов, ни растровых вставок.
-      const sceneMarkup = await scene.evaluate((element) => element.outerHTML);
-      expect(sceneMarkup).not.toMatch(/https?:\/\//);
-      expect(sceneMarkup).not.toMatch(/<image|<use|xlink:href/i);
+        const background = await hero.evaluate((element) => getComputedStyle(element).backgroundImage);
+        expect(background, "сцена подключена из своей папки").toContain(
+          `/themes/${topic.theme}/`,
+        );
+
+        // Браузер раскрывает относительные url() в абсолютные: проверяем,
+        // что все они ведут на собственный домен, а не на CDN.
+        const urls = background.match(/url\("([^"]+)"\)/g) ?? [];
+        expect(urls.length, "в фоне есть хотя бы один файл сцены").toBeGreaterThan(0);
+        for (const url of urls) {
+          expect(url, "сцена только со своего домена").toContain(
+            `url("${APP_URL}/themes/${topic.theme}/`,
+          );
+        }
+
+        const heroBox = await hero.boundingBox();
+        expect(heroBox?.height ?? 0, "сцена не ниже 400 px").toBeGreaterThanOrEqual(400);
+
+        const inkLight = await hero.evaluate((element) =>
+          getComputedStyle(element).getPropertyValue("--color-ink").trim(),
+        );
+        expect(inkLight, "текст шапки берётся из --topic-stage-ink").not.toBe("#1b1f24");
+      } else {
+        const scene = hero.locator("svg.topic-hero-art");
+        await expect(scene, "сцена в шапке").toBeVisible();
+
+        // Сцена — собственная inline-SVG: ни внешних файлов, ни растровых вставок.
+        const sceneMarkup = await scene.evaluate((element) => element.outerHTML);
+        expect(sceneMarkup).not.toMatch(/https?:\/\//);
+        expect(sceneMarkup).not.toMatch(/<image|<use|xlink:href/i);
+      }
 
       await expect(page.locator(".topic-stripe"), "полоса темы").toBeVisible();
 
@@ -170,10 +207,12 @@ test.describe("страница темы, уровень B", () => {
     });
   }
 
-  test("360 px: сцена под текстом и не шире 40 % шапки", async ({ page, context }) => {
+  test("360 px: SVG-сцена под текстом и не шире 40 % шапки", async ({ page, context }) => {
     await context.addCookies([{ name: "text_size", value: "l", url: APP_URL }]);
     await page.setViewportSize({ width: 360, height: 780 });
-    await page.goto("/tests/literature");
+    // VIS-02: у кино, литературы и магии SVG-сцены больше нет — проверяем
+    // «Животных», где мобильное правило уровня B осталось прежним.
+    await page.goto("/tests/animals");
 
     await expect(page.locator("html")).toHaveAttribute("data-text-size", "l");
 
@@ -191,6 +230,29 @@ test.describe("страница темы, уровень B", () => {
     expect(artBox?.width ?? 0, "сцена ≤ 40 % ширины шапки").toBeLessThanOrEqual(
       (heroBox?.width ?? 0) * 0.4 + 1,
     );
+  });
+
+  test("360 px: фотографическая сцена во всю ширину, без горизонтального скролла", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto("/tests/literature");
+
+    const hero = page.locator(".topic-hero");
+    await expect(hero, "шапка темы").toBeVisible();
+    await expect(hero.locator("svg.topic-hero-art"), "SVG-знак скрыт").toBeHidden();
+
+    const sizes = await page.evaluate(() => ({
+      heroWidth: Math.round(document.querySelector(".topic-hero")?.getBoundingClientRect().width ?? 0),
+      viewport: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+
+    expect(sizes.heroWidth, "сцена во всю ширину экрана").toBe(sizes.viewport);
+    expect(sizes.scrollWidth, "горизонтального скролла нет").toBe(sizes.viewport);
+
+    const background = await hero.evaluate((element) => getComputedStyle(element).backgroundImage);
+    expect(background, "мобильный кроп 800 px").toContain("/themes/literature/stage-800");
   });
 
   test("PT Serif только у литературы и истории, у кино — Golos", async ({ page }) => {

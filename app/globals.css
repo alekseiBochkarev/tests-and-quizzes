@@ -144,6 +144,32 @@ a {
     rgba(255, 255, 255, 0.55) 0 0.5rem,
     transparent 0.5rem 1.3rem
   );
+  /*
+   * Сцена уровня C (VIS-02): плотное поле вместо светлого wash.
+   * Оверлей 100° слева направо: под заголовком 88 % тёмного, к правому краю
+   * 12 % — сцена остаётся видимой. Светлый текст держит ≥ 7:1 даже на самом
+   * плотном участке (--topic-stage-tint), проверка — в unit-тесте палитр.
+   */
+  --topic-stage-image: url("/themes/cinema/stage.jpg");
+  --topic-stage-image-set: image-set(
+    url("/themes/cinema/stage-1600.avif") type("image/avif"),
+    url("/themes/cinema/stage-1600.webp") type("image/webp")
+  );
+  --topic-stage-image-mobile-set: image-set(
+    url("/themes/cinema/stage-800.avif") type("image/avif"),
+    url("/themes/cinema/stage-800.webp") type("image/webp")
+  );
+  --topic-stage-overlay: linear-gradient(
+    100deg,
+    rgba(20, 13, 9, 0.88) 0%,
+    rgba(20, 13, 9, 0.55) 55%,
+    rgba(20, 13, 9, 0.12) 100%
+  );
+  --topic-stage-tint: #140d09;
+  --topic-stage-ink: #f6e7cf;
+  --topic-stage-ink-soft: #eeddbc;
+  --topic-stage-muted: #d9c3a2;
+  --topic-stage-accent: #f0b969;
 }
 
 [data-topic-theme="music"] {
@@ -184,6 +210,31 @@ a {
     rgba(255, 255, 255, 0.5) 0 1px,
     transparent 1px 0.9rem
   );
+  /*
+   * Сцена уровня C (VIS-02). Литература — светлая сцена: оверлей не
+   * затемняет, а «выбеливает» левую треть под бумагу, чтобы тёмный текст
+   * оставался основным. Порог тот же — 7:1 к --topic-stage-tint.
+   */
+  --topic-stage-image: url("/themes/literature/stage.jpg");
+  --topic-stage-image-set: image-set(
+    url("/themes/literature/stage-1600.avif") type("image/avif"),
+    url("/themes/literature/stage-1600.webp") type("image/webp")
+  );
+  --topic-stage-image-mobile-set: image-set(
+    url("/themes/literature/stage-800.avif") type("image/avif"),
+    url("/themes/literature/stage-800.webp") type("image/webp")
+  );
+  --topic-stage-overlay: linear-gradient(
+    100deg,
+    rgba(250, 243, 238, 0.9) 0%,
+    rgba(250, 243, 238, 0.55) 48%,
+    rgba(250, 243, 238, 0.03) 100%
+  );
+  --topic-stage-tint: #f7efe9;
+  --topic-stage-ink: #2b1712;
+  --topic-stage-ink-soft: #3f2a22;
+  --topic-stage-muted: #5b4035;
+  --topic-stage-accent: #7a2e3a;
 }
 
 [data-topic-theme="history"] {
@@ -254,6 +305,31 @@ a {
     rgba(255, 255, 255, 0.55) 0 2px,
     transparent 2px 0.9rem
   );
+  /*
+   * Сцена уровня C (VIS-02): ночная сцена с золотом. Оверлей плотнее, чем
+   * у кино: сцена почти чёрная уже при 0.06 средней яркости, поэтому
+   * правый край оставляем читаемым, а не «выключенным».
+   */
+  --topic-stage-image: url("/themes/magic/stage.jpg");
+  --topic-stage-image-set: image-set(
+    url("/themes/magic/stage-1600.avif") type("image/avif"),
+    url("/themes/magic/stage-1600.webp") type("image/webp")
+  );
+  --topic-stage-image-mobile-set: image-set(
+    url("/themes/magic/stage-800.avif") type("image/avif"),
+    url("/themes/magic/stage-800.webp") type("image/webp")
+  );
+  --topic-stage-overlay: linear-gradient(
+    100deg,
+    rgba(8, 10, 22, 0.9) 0%,
+    rgba(8, 10, 22, 0.55) 55%,
+    rgba(8, 10, 22, 0.12) 100%
+  );
+  --topic-stage-tint: #080a16;
+  --topic-stage-ink: #f2ecdc;
+  --topic-stage-ink-soft: #ded3ee;
+  --topic-stage-muted: #b9b0d0;
+  --topic-stage-accent: #e8c76a;
 }
 
 [data-topic-theme="cooking"] {
@@ -428,6 +504,103 @@ a {
 }
 
 /*
+ * Сцена уровня C (VIS-02): кино, литература и «Гарри Поттер».
+ *
+ * Шапка перестаёт быть карточкой и становится плотным полем во всю ширину
+ * контейнера (main — max-w-5xl px-4, отсюда margin-inline: -1rem). Внутри
+ * сцены живут только надзаголовок, h1, описание и счётчик — SVG-знак справа
+ * и кромки-перфорация скрыты: декоративный слой теперь фотографический.
+ *
+ * Цвет текста берётся из --topic-stage-*, а не из базовых --color-ink:
+ * пресеты тем не имеют права перекрашивать базовые токены, поэтому
+ * подмена живёт в области самой шапки и ограничена её поддеревом.
+ * Контраст светлого/тёмного текста к --topic-stage-tint — в
+ * tests/unit/ui/topicThemeContrast.test.ts.
+ */
+[data-topic-theme="cinema"] .topic-hero,
+[data-topic-theme="literature"] .topic-hero,
+[data-topic-theme="magic"] .topic-hero {
+  --color-ink: var(--topic-stage-ink);
+  --color-ink-soft: var(--topic-stage-ink-soft);
+  --color-muted: var(--topic-stage-muted);
+  --color-accent: var(--topic-stage-accent);
+  color: var(--topic-stage-ink);
+  align-items: flex-end;
+  min-height: 26rem;
+  margin-inline: -1rem;
+  padding: 2.5rem 1.5rem;
+  border: 0;
+  border-radius: 0;
+  background-color: var(--topic-stage-tint);
+  background-image: var(--topic-stage-overlay), var(--topic-stage-image);
+  background-image: var(--topic-stage-overlay), var(--topic-stage-image-set);
+  background-size: cover;
+  background-position: center;
+}
+
+[data-topic-theme="cinema"] .topic-hero-copy,
+[data-topic-theme="magic"] .topic-hero-copy {
+  max-width: 40rem;
+}
+
+/* Светлая сцена держит текст только в плотной зоне оверлея — 36 rem. */
+[data-topic-theme="literature"] .topic-hero-copy {
+  max-width: 36rem;
+}
+
+/* Крупный заголовок: у референсов первый экран задаёт масштаб, а не карточка. */
+[data-topic-theme="cinema"] .topic-hero h1,
+[data-topic-theme="literature"] .topic-hero h1,
+[data-topic-theme="magic"] .topic-hero h1 {
+  font-size: clamp(2.25rem, 4.2vw, 3.25rem);
+  line-height: 1.06;
+  text-wrap: balance;
+}
+
+/* Знак и кромки-перфорация уступают место сцене. */
+[data-topic-theme="cinema"] .topic-hero-art,
+[data-topic-theme="literature"] .topic-hero-art,
+[data-topic-theme="magic"] .topic-hero-art,
+[data-topic-theme="cinema"] .topic-hero::before,
+[data-topic-theme="literature"] .topic-hero::before,
+[data-topic-theme="magic"] .topic-hero::before {
+  display: none;
+}
+
+/*
+ * Верхняя кромка больше не рисует паттерн, но нижняя остаётся свободной:
+ * используем её под «материал» — плёночное зерно 6 %. Это то, что отличает
+ * плотное поле от плоской заливки; на контраст не влияет (слой декоративный
+ * и лежит под текстом).
+ */
+[data-topic-theme="cinema"] .topic-hero::after,
+[data-topic-theme="literature"] .topic-hero::after,
+[data-topic-theme="magic"] .topic-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  height: auto;
+  opacity: 0.06;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+}
+
+@media (max-width: 640px) {
+  [data-topic-theme="cinema"] .topic-hero,
+  [data-topic-theme="literature"] .topic-hero,
+  [data-topic-theme="magic"] .topic-hero {
+    min-height: 22rem;
+    padding: 1.75rem 1.25rem;
+    /* На узком экране берём лёгкий кроп 800 px и держим левую треть кадра. */
+    background-image: var(--topic-stage-overlay), var(--topic-stage-image);
+    background-image: var(--topic-stage-overlay), var(--topic-stage-image-mobile-set);
+    background-position: 40% center;
+  }
+}
+
+/*
  * Печать: декор темы исчезает, остаются текст, ссылки и линии 1 px.
  * `print-color-adjust: exact` не используем — заливки не печатаются.
  */
@@ -446,6 +619,27 @@ a {
   .topic-hero::before,
   .topic-hero::after {
     display: none;
+  }
+
+  /*
+   * Сцены VIS-02 на печати возвращаются к плоской плашке: фотография
+   * не печатается, текст снова тёмный на белом (правило §9 ТЗ).
+   */
+  [data-topic-theme="cinema"] .topic-hero,
+  [data-topic-theme="literature"] .topic-hero,
+  [data-topic-theme="magic"] .topic-hero {
+    min-height: 0;
+    margin-inline: 0;
+    padding: 1rem 0;
+    border: 0;
+    border-bottom: 1px solid #111111;
+    background-color: #ffffff;
+    background-image: none;
+    color: #111111;
+    --color-ink: #111111;
+    --color-ink-soft: #111111;
+    --color-muted: #111111;
+    --color-accent: #111111;
   }
 
   .topic-hero-art,
