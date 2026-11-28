@@ -3,11 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  isTopicHeroThemeKey,
-  TOPIC_THEME_HERO_KEYS,
-  TOPIC_THEME_KEYS,
-} from "@/lib/ui/topicThemes";
+import { isTopicHeroThemeKey, TOPIC_THEME_HERO_KEYS, TOPIC_THEME_KEYS } from "@/lib/ui/topicThemes";
 
 import {
   contrastRatioHex,
@@ -106,11 +102,7 @@ function themeTokens(key: string): ReadonlyMap<string, string> {
   return requireBlock(CSS, `[data-topic-theme="${key}"]`);
 }
 
-function requireToken(
-  tokens: ReadonlyMap<string, string>,
-  name: string,
-  where: string,
-): string {
+function requireToken(tokens: ReadonlyMap<string, string>, name: string, where: string): string {
   const value = tokens.get(name);
   if (value === undefined) throw new Error(`В блоке ${where} нет токена ${name}`);
   return value;
@@ -429,11 +421,7 @@ describe("сцены VIS-02: кино, литература, магия", () => 
       const tokens = themeTokens(key);
       const image = requireToken(tokens, "--topic-stage-image", `темы «${key}»`);
       const imageSet = requireToken(tokens, "--topic-stage-image-set", `темы «${key}»`);
-      const mobileSet = requireToken(
-        tokens,
-        "--topic-stage-image-mobile-set",
-        `темы «${key}»`,
-      );
+      const mobileSet = requireToken(tokens, "--topic-stage-image-mobile-set", `темы «${key}»`);
 
       expect(image, `тема ${key}: фолбэк — JPEG из public/themes`).toBe(
         `url("/themes/${key}/stage.jpg")`,
@@ -461,11 +449,7 @@ describe("сцены VIS-02: кино, литература, магия", () => 
 
   it("оверлей — три стопа, плотнее слева: заголовок стоит на тёмном/светлом поле", () => {
     for (const key of STAGE_KEYS) {
-      const overlay = requireToken(
-        themeTokens(key),
-        "--topic-stage-overlay",
-        `темы «${key}»`,
-      );
+      const overlay = requireToken(themeTokens(key), "--topic-stage-overlay", `темы «${key}»`);
       const alphas = rgbaAlphas(overlay);
 
       expect(overlay, `тема ${key}: ожидался linear-gradient`).toMatch(/^linear-gradient\(/);
@@ -542,14 +526,142 @@ describe("сцены VIS-02: кино, литература, магия", () => 
         "var(--topic-stage-accent)",
       );
 
-      expect(hero.get("min-height"), `тема ${key}: у сцены задана высота`).toBeDefined();
-      expect(hero.get("margin-inline"), `тема ${key}: сцена идёт в край контейнера`).toBe("-1rem");
+      expect(hero.get("min-height"), `тема ${key}: у сцены задана высота`).toMatch(/^clamp\(/);
+      expect(hero.get("width"), `тема ${key}: сцена во всю ширину окна`).toBe("100vw");
+      expect(hero.get("margin-inline"), `тема ${key}: сцена выходит из контейнера`).toBe(
+        "calc(50% - 50vw)",
+      );
+      expect(
+        hero.get("--topic-hero-pad-x"),
+        `тема ${key}: поле сцены по сетке контейнера`,
+      ).toContain("(100vw - 64rem)");
+      expect(hero.get("padding-inline"), `тема ${key}: текст на сетке контейнера`).toBe(
+        "var(--topic-hero-pad-x)",
+      );
 
-      expect(hero.get("background-image"), `тема ${key}: сцена не подключена`).toContain(
+      // Картину рисует подложка страницы, а шапка остаётся прозрачной:
+      // сцена не обрывается на кромке первого экрана.
+      expect(hero.get("background-image"), `тема ${key}: шапка без своей картины`).toBe("none");
+
+      expect(art.get("display"), `тема ${key}: SVG-знак должен уступить сцене`).toBe("none");
+    }
+  });
+
+  it("полноэкранная сцена не даёт горизонтального скролла и убирает полосу", () => {
+    // У `html` несколько правил (основное, настройка «уменьшить движение»,
+    // печать): берём то, где объявлен `overflow-x`.
+    const htmlClip = ruleBodies(CSS, "html")
+      .map((body) => declarations(body))
+      .find((decls) => decls.has("overflow-x"));
+    expect(htmlClip, "в app/globals.css нет правила html с overflow-x").toBeDefined();
+    expect(
+      htmlClip?.get("overflow-x"),
+      "html: 100vw без скроллбара — только overflow-x: clip",
+    ).toBe("clip");
+
+    for (const key of STAGE_KEYS) {
+      const stripe = ruleBody(CSS, `[data-topic-theme="${key}"] .topic-hero + .topic-stripe`);
+      expect(stripe, `тема ${key}: полосы под сценой быть не должно`).not.toBeNull();
+      expect(declarations(stripe ?? "").get("display")).toBe("none");
+    }
+  });
+
+  it("хлебные крошки живут внутри сцены и держат её сетку", () => {
+    for (const key of STAGE_KEYS) {
+      const crumbs = ruleBodies(CSS, `[data-topic-theme="${key}"] .topic-hero-crumbs`)
+        .map((body) => declarations(body))
+        .find((decls) => decls.has("position"));
+      expect(crumbs, `тема ${key}: нет правила крошек в сцене`).toBeDefined();
+
+      // Крошки не отнимают высоту у заголовка: сцена начинается с картины.
+      expect(crumbs?.get("position"), `тема ${key}: крошки поверх сцены`).toBe("absolute");
+      expect(crumbs?.get("inset-block-start"), `тема ${key}: крошки у верхней кромки`).toBe("0");
+      expect(crumbs?.get("padding-inline"), `тема ${key}: крошки на сетке контейнера`).toBe(
+        "var(--topic-hero-pad-x)",
+      );
+    }
+  });
+
+  it("подложка страницы: картина за всей страницей, а не только в шапке", () => {
+    const findRule = (selector: string, marker: string): ReadonlyMap<string, string> => {
+      for (const body of ruleBodies(CSS, selector)) {
+        const decls = declarations(body);
+        if (decls.has(marker)) return decls;
+      }
+      throw new Error(`В app/globals.css нет правила ${selector} с ${marker}`);
+    };
+
+    for (const key of STAGE_KEYS) {
+      const page = findRule(`[data-topic-theme="${key}"] .topic-page`, "isolation");
+      expect(page.get("position"), `тема ${key}: контекст для подложки`).toBe("relative");
+      expect(page.get("isolation"), `тема ${key}: слой за контентом`).toBe("isolate");
+
+      const backdrop = findRule(`[data-topic-theme="${key}"] .topic-page-backdrop`, "position");
+      // Слой занимает окно целиком и не уезжает при прокрутке.
+      expect(backdrop.get("position"), `тема ${key}: подложка к окну`).toBe("fixed");
+      expect(backdrop.get("inset"), `тема ${key}: подложка во весь экран`).toBe("0");
+      expect(backdrop.get("z-index"), `тема ${key}: подложка за контентом`).toBe("-1");
+      expect(backdrop.get("background-color"), `тема ${key}: тон сцены`).toBe(
+        "var(--topic-stage-tint)",
+      );
+      expect(backdrop.get("background-image"), `тема ${key}: картина подключена`).toContain(
         "var(--topic-stage-image-set)",
       );
 
-      expect(art.get("display"), `тема ${key}: SVG-знак должен уступить сцене`).toBe("none");
+      // Плашка для текста вне белых карточек: тот же тон, что проверен на контраст.
+      const note = findRule(`[data-topic-theme="${key}"] .stage-note`, "background-color");
+      expect(note.get("background-color"), `тема ${key}: плашка на тоне сцены`).toBe(
+        "var(--topic-stage-tint)",
+      );
+      expect(note.get("color"), `тема ${key}: текст плашки`).toBe("var(--topic-stage-ink)");
+      expect(note.get("--color-muted"), `тема ${key}: вторичный текст плашки`).toBe(
+        "var(--topic-stage-muted)",
+      );
+    }
+  });
+
+  it("шапка тренировки: текст — на сплошной плашке tint", () => {
+    const findRule = (selector: string, marker: string): ReadonlyMap<string, string> => {
+      for (const body of ruleBodies(CSS, selector)) {
+        const decls = declarations(body);
+        if (decls.has(marker)) return decls;
+      }
+      throw new Error(`В app/globals.css нет правила ${selector} с ${marker}`);
+    };
+
+    for (const key of STAGE_KEYS) {
+      const head = findRule(`[data-topic-theme="${key}"] .attempt-head`, "--color-ink");
+      const body = findRule(`[data-topic-theme="${key}"] .attempt-head-body`, "padding");
+
+      // Та же палитра, что у шапки темы: тренировка не выпадает из атмосферы.
+      expect(head.get("--color-ink"), `тема ${key}: основной текст`).toBe("var(--topic-stage-ink)");
+      expect(head.get("--color-muted"), `тема ${key}: вторичный текст`).toBe(
+        "var(--topic-stage-muted)",
+      );
+      expect(head.get("--color-accent"), `тема ${key}: акцент и знак`).toBe(
+        "var(--topic-stage-accent)",
+      );
+      expect(head.get("color"), `тема ${key}: цвет текста шапки`).toBe("var(--topic-stage-ink)");
+
+      // Текст стоит на сплошном tint: контраст посчитан именно для него.
+      expect(head.get("background-color"), `тема ${key}: плашка на цвете сцены`).toBe(
+        "var(--topic-stage-tint)",
+      );
+      expect(
+        head.get("background-image"),
+        `тема ${key}: картина не должна лежать под текстом — иначе контраст не гарантирован`,
+      ).toBeUndefined();
+
+      expect(head.get("width"), `тема ${key}: плашка во всю ширину окна`).toBe("100vw");
+      expect(head.get("margin-inline")).toBe("calc(50% - 50vw)");
+      expect(head.get("margin-block-start"), `тема ${key}: без полосы бумаги над сценой`).toBe(
+        "-2.5rem",
+      );
+
+      // Текст выровнен с колонкой вопроса (max-w-3xl = 48 rem).
+      expect(body.get("padding"), `тема ${key}: текст на сетке вопроса`).toContain(
+        "(100vw - 48rem)",
+      );
     }
   });
 });

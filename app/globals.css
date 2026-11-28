@@ -39,6 +39,13 @@ html {
   color-scheme: light;
   -webkit-text-size-adjust: 100%;
   scroll-behavior: smooth;
+  /*
+   * Полноэкранные сцены тем (VIS-02) выходят на 100vw, а `vw` включает
+   * ширину классического скроллбара. `clip` (в отличие от `hidden`) не
+   * создаёт скролл-контейнер: липкая шапка продолжает работать, а
+   * горизонтальная полоса не появляется.
+   */
+  overflow-x: clip;
 }
 
 html[data-text-size="s"] {
@@ -506,10 +513,11 @@ a {
 /*
  * Сцена уровня C (VIS-02): кино, литература и «Гарри Поттер».
  *
- * Шапка перестаёт быть карточкой и становится плотным полем во всю ширину
- * контейнера (main — max-w-5xl px-4, отсюда margin-inline: -1rem). Внутри
- * сцены живут только надзаголовок, h1, описание и счётчик — SVG-знак справа
- * и кромки-перфорация скрыты: декоративный слой теперь фотографический.
+ * Шапка перестаёт быть карточкой и становится полем во всю ширину окна:
+ * первый экран открывается картиной, а не текстом. Внутри сцены живут
+ * только хлебные крошки, надзаголовок, h1, описание и счётчик — SVG-знак
+ * справа и кромки-перфорация скрыты: декоративный слой теперь
+ * фотографический.
  *
  * Цвет текста берётся из --topic-stage-*, а не из базовых --color-ink:
  * пресеты тем не имеют права перекрашивать базовые токены, поэтому
@@ -526,11 +534,57 @@ a {
   --color-accent: var(--topic-stage-accent);
   color: var(--topic-stage-ink);
   align-items: flex-end;
-  min-height: 26rem;
-  margin-inline: -1rem;
-  padding: 2.5rem 1.5rem;
+  /*
+   * Полноэкранное поле, а не карточка и не полоса в контейнере: шапка
+   * выходит из `main` (max-w-5xl) на всю ширину окна. Проценты в
+   * margin-inline считаются от контейнера, 50vw — от окна, поэтому
+   * левая кромка встаёт в 0, а ширина равна вьюпорту.
+   */
+  --topic-hero-pad-x: max(1.25rem, calc((100vw - 64rem) / 2 + 1rem));
+  width: 100vw;
+  margin-inline: calc(50% - 50vw);
+  /*
+   * Сцена начинается сразу под шапкой сайта: гасим верхний отступ `main`
+   * (py-10 = 2.5rem), чтобы над картиной не оставалось полосы бумаги.
+   */
+  margin-block-start: -2.5rem;
+  min-height: clamp(30rem, 74vh, 46rem);
+  padding-block: clamp(3rem, 7vh, 5rem);
+  /* Текст остаётся на сетке контейнера: (окно − 64 rem) / 2 + 1 rem. */
+  padding-inline: var(--topic-hero-pad-x);
   border: 0;
   border-radius: 0;
+  /*
+   * Шапка прозрачна: картину рисует подложка страницы
+   * (`.topic-page-backdrop`). Так сцена не обрывается на кромке первого
+   * экрана, а продолжается под карточками до конца страницы.
+   */
+  background-color: transparent;
+  background-image: none;
+  background-size: auto;
+  background-position: center;
+}
+
+/*
+ * Подложка уровня C: та же картина, но не в шапке, а за всей страницей.
+ * Слой фиксирован к окну, поэтому при прокрутке атмосфера остаётся,
+ * а контент (белые карточки, плашки) лежит поверх фотографии.
+ * `z-index: -1` вместе с `isolation` у `.topic-page` держит слой за
+ * содержимым, но над фоном `body`.
+ */
+[data-topic-theme="cinema"] .topic-page,
+[data-topic-theme="literature"] .topic-page,
+[data-topic-theme="magic"] .topic-page {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-topic-theme="cinema"] .topic-page-backdrop,
+[data-topic-theme="literature"] .topic-page-backdrop,
+[data-topic-theme="magic"] .topic-page-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
   background-color: var(--topic-stage-tint);
   background-image: var(--topic-stage-overlay), var(--topic-stage-image);
   background-image: var(--topic-stage-overlay), var(--topic-stage-image-set);
@@ -538,9 +592,100 @@ a {
   background-position: center;
 }
 
+/*
+ * Плашка для текста, который не лежит в белой карточке: заголовок раздела,
+ * юридическая строка, выход из тренировки. Фон — сплошной тон сцены, ровно
+ * тот, для которого посчитан контраст `--topic-stage-*` (≥ 7:1).
+ */
+[data-topic-theme="cinema"] .stage-note,
+[data-topic-theme="literature"] .stage-note,
+[data-topic-theme="magic"] .stage-note {
+  --color-ink: var(--topic-stage-ink);
+  --color-ink-soft: var(--topic-stage-ink-soft);
+  --color-muted: var(--topic-stage-muted);
+  --color-accent: var(--topic-stage-accent);
+  --color-accent-hover: var(--topic-stage-ink);
+  color: var(--topic-stage-ink);
+  background-color: var(--topic-stage-tint);
+  border-radius: var(--radius-card);
+  padding: 1rem 1.25rem;
+}
+
+/*
+ * Хлебные крошки внутри сцены: держатся верхней кромки картины и той же
+ * сетки, что и текст. Абсолютное позиционирование не отнимает высоту
+ * у заголовка, поэтому первый экран остаётся за сценой.
+ */
+[data-topic-theme="cinema"] .topic-hero-crumbs,
+[data-topic-theme="literature"] .topic-hero-crumbs,
+[data-topic-theme="magic"] .topic-hero-crumbs {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline: 0;
+  padding-block: clamp(1.25rem, 3vh, 1.75rem);
+  padding-inline: var(--topic-hero-pad-x);
+}
+
+/*
+ * На широком экране шапка сайта — одна строка (91 px ≈ 5 rem), поэтому
+ * высоту сцены считаем от вьюпорта: картина занимает первый экран целиком
+ * и оставляет лишь полоску следующего блока — она подсказывает, что ниже
+ * есть продолжение. Без `dvh` остаётся запасное значение выше.
+ */
+@media (min-width: 1024px) {
+  [data-topic-theme="cinema"] .topic-hero,
+  [data-topic-theme="literature"] .topic-hero,
+  [data-topic-theme="magic"] .topic-hero {
+    min-height: clamp(30rem, calc(100dvh - 5.5rem), 56rem);
+  }
+}
+
 [data-topic-theme="cinema"] .topic-hero-copy,
 [data-topic-theme="magic"] .topic-hero-copy {
   max-width: 40rem;
+}
+
+/*
+ * Прохождение в атмосфере темы (VIS-02).
+ *
+ * Страница тренировки тоже получает подложку (`.topic-page-backdrop`):
+ * картина видна за вопросом и вокруг него, поэтому атмосфера не обрывается
+ * после первого экрана. Заголовок и прогресс стоят на сплошной плашке
+ * `--topic-stage-tint` — ровно на том фоне, для которого посчитан контраст
+ * (≥ 7:1): читаемость не зависит от того, какой участок кадра оказался под
+ * текстом.
+ */
+[data-topic-theme="cinema"] .attempt-head,
+[data-topic-theme="literature"] .attempt-head,
+[data-topic-theme="magic"] .attempt-head {
+  --color-ink: var(--topic-stage-ink);
+  --color-ink-soft: var(--topic-stage-ink-soft);
+  --color-muted: var(--topic-stage-muted);
+  --color-accent: var(--topic-stage-accent);
+  --color-accent-hover: var(--topic-stage-ink);
+  /* Дорожка прогресса — полупрозрачная светлая плёнка на плашке сцены. */
+  --color-accent-soft: rgba(255, 255, 255, 0.24);
+  color: var(--topic-stage-ink);
+  width: 100vw;
+  margin-inline: calc(50% - 50vw);
+  /* Как и шапка темы, полоса начинается сразу под шапкой сайта. */
+  margin-block-start: -2.5rem;
+  padding: 0;
+  background-color: var(--topic-stage-tint);
+}
+
+/* Текст — на сетке колонки вопроса (`max-w-3xl` = 48 rem). */
+[data-topic-theme="cinema"] .attempt-head-body,
+[data-topic-theme="literature"] .attempt-head-body,
+[data-topic-theme="magic"] .attempt-head-body {
+  padding: clamp(1rem, 2.5vh, 1.5rem) max(1rem, calc((100vw - 48rem) / 2))
+    clamp(1.5rem, 3.5vh, 2rem);
+}
+
+/* На светлой плашке «литературы» дорожка прогресса — тёмная плёнка. */
+[data-topic-theme="literature"] .attempt-head {
+  --color-accent-soft: rgba(43, 23, 18, 0.16);
 }
 
 /* Светлая сцена держит текст только в плотной зоне оверлея — 36 rem. */
@@ -552,9 +697,16 @@ a {
 [data-topic-theme="cinema"] .topic-hero h1,
 [data-topic-theme="literature"] .topic-hero h1,
 [data-topic-theme="magic"] .topic-hero h1 {
-  font-size: clamp(2.25rem, 4.2vw, 3.25rem);
-  line-height: 1.06;
+  font-size: clamp(2.25rem, 5.2vw, 4.25rem);
+  line-height: 1.04;
   text-wrap: balance;
+}
+
+/* Полоса под полноэкранной шапкой не нужна: сцена сама задаёт границу. */
+[data-topic-theme="cinema"] .topic-hero + .topic-stripe,
+[data-topic-theme="literature"] .topic-hero + .topic-stripe,
+[data-topic-theme="magic"] .topic-hero + .topic-stripe {
+  display: none;
 }
 
 /* Знак и кромки-перфорация уступают место сцене. */
@@ -591,12 +743,35 @@ a {
   [data-topic-theme="cinema"] .topic-hero,
   [data-topic-theme="literature"] .topic-hero,
   [data-topic-theme="magic"] .topic-hero {
-    min-height: 22rem;
-    padding: 1.75rem 1.25rem;
-    /* На узком экране берём лёгкий кроп 800 px и держим левую треть кадра. */
+    min-height: clamp(26rem, 66vh, 34rem);
+    /* Верхний отступ — под крошки: они стоят первой строкой сцены. */
+    padding-block: 2rem 2.5rem;
+    padding-block-start: 4.25rem;
+  }
+
+  /*
+   * На узком экране подложка берёт лёгкий кроп 800 px и держит левую треть
+   * кадра: так картина остаётся крупной и на телефоне, и за карточками.
+   */
+  [data-topic-theme="cinema"] .topic-page-backdrop,
+  [data-topic-theme="literature"] .topic-page-backdrop,
+  [data-topic-theme="magic"] .topic-page-backdrop {
     background-image: var(--topic-stage-overlay), var(--topic-stage-image);
     background-image: var(--topic-stage-overlay), var(--topic-stage-image-mobile-set);
     background-position: 40% center;
+  }
+
+  [data-topic-theme="cinema"] .topic-hero-crumbs,
+  [data-topic-theme="literature"] .topic-hero-crumbs,
+  [data-topic-theme="magic"] .topic-hero-crumbs {
+    padding-block: 1rem;
+  }
+
+  /* На телефоне плашка сжата: вопрос должен начинаться на первом экране. */
+  [data-topic-theme="cinema"] .attempt-head-body,
+  [data-topic-theme="literature"] .attempt-head-body,
+  [data-topic-theme="magic"] .attempt-head-body {
+    padding: 1rem 1.25rem 1.25rem;
   }
 }
 
@@ -628,13 +803,61 @@ a {
   [data-topic-theme="cinema"] .topic-hero,
   [data-topic-theme="literature"] .topic-hero,
   [data-topic-theme="magic"] .topic-hero {
+    width: auto;
     min-height: 0;
+    margin-block-start: 0;
     margin-inline: 0;
     padding: 1rem 0;
     border: 0;
     border-bottom: 1px solid #111111;
     background-color: #ffffff;
     background-image: none;
+    color: #111111;
+    --color-ink: #111111;
+    --color-ink-soft: #111111;
+    --color-muted: #111111;
+    --color-accent: #111111;
+  }
+
+  /* На печати крошки снова идут строкой над заголовком, без наложений. */
+  .topic-hero-crumbs {
+    position: static;
+    padding: 0 0 0.5rem;
+  }
+
+  /* Шапка тренировки на печати — плоский текст без картины. */
+  .topic-page-backdrop {
+    display: none;
+  }
+
+  [data-topic-theme="cinema"] .attempt-head,
+  [data-topic-theme="literature"] .attempt-head,
+  [data-topic-theme="magic"] .attempt-head {
+    width: auto;
+    margin-block-start: 0;
+    margin-inline: 0;
+    padding: 0;
+    background-color: #ffffff;
+    color: #111111;
+    --color-ink: #111111;
+    --color-ink-soft: #111111;
+    --color-muted: #111111;
+    --color-accent: #111111;
+    --color-accent-soft: #e5f1ef;
+  }
+
+  [data-topic-theme="cinema"] .attempt-head-body,
+  [data-topic-theme="literature"] .attempt-head-body,
+  [data-topic-theme="magic"] .attempt-head-body {
+    padding: 0 0 1rem;
+  }
+
+  /* Текстовые плашки на печати — обычный чёрный текст без заливки. */
+  [data-topic-theme="cinema"] .stage-note,
+  [data-topic-theme="literature"] .stage-note,
+  [data-topic-theme="magic"] .stage-note {
+    padding: 0;
+    background-color: transparent;
     color: #111111;
     --color-ink: #111111;
     --color-ink-soft: #111111;

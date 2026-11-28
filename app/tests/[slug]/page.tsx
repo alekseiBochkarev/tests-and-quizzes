@@ -12,7 +12,12 @@ import { countDueQuestions } from "@/lib/attempts/service";
 import { getTopicBySlug } from "@/lib/content/catalog";
 import { getTopicQuizzes } from "@/lib/quizzes/service";
 import { questionWord, topicLevelLabel } from "@/lib/ui/text";
-import { isTopicHeroThemeKey, isTopicSerifThemeKey, resolveTopicTheme } from "@/lib/ui/topicThemes";
+import {
+  isTopicHeroThemeKey,
+  isTopicSerifThemeKey,
+  isTopicStageThemeKey,
+  resolveTopicTheme,
+} from "@/lib/ui/topicThemes";
 import { cn } from "@/lib/utils/cn";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +49,8 @@ export default async function TopicPage({ params }: PageProps) {
   const theme = resolveTopicTheme(topic.slug, topic.themeKey);
   // Сцена — только у пяти тем уровня B; остальные её не рисуют вообще.
   const heroTheme = isTopicHeroThemeKey(theme) ? theme : null;
+  // Фотографическая сцена уровня C (VIS-02) занимает первый экран целиком.
+  const stageTheme = isTopicStageThemeKey(theme);
   const serifHeading = isTopicSerifThemeKey(theme);
 
   const headingClass = cn(
@@ -51,23 +58,41 @@ export default async function TopicPage({ params }: PageProps) {
     serifHeading && "font-serif",
   );
 
+  const breadcrumbs = (
+    <nav aria-label="Хлебные крошки" className="text-base text-muted">
+      <ol className="flex flex-wrap items-center gap-2">
+        <li>
+          <Link href="/tests" className="underline underline-offset-4 hover:text-accent">
+            Тесты
+          </Link>
+        </li>
+        <li aria-hidden="true">/</li>
+        <li>{topic.category.title}</li>
+      </ol>
+    </nav>
+  );
+
   return (
-    <div className="space-y-8" data-topic-theme={theme ?? undefined}>
-      <nav aria-label="Хлебные крошки" className="text-base text-muted">
-        <ol className="flex flex-wrap items-center gap-2">
-          <li>
-            <Link href="/tests" className="underline underline-offset-4 hover:text-accent">
-              Тесты
-            </Link>
-          </li>
-          <li aria-hidden="true">/</li>
-          <li>{topic.category.title}</li>
-        </ol>
-      </nav>
+    <div
+      className={cn("flex flex-col gap-8", stageTheme && "topic-page")}
+      data-topic-theme={theme ?? undefined}
+    >
+      {/*
+       * Подложка уровня C: картина стоит за всей страницей, а не только
+       * в шапке. Слой фиксирован к окну, контент лежит поверх.
+       */}
+      {stageTheme ? <div className="topic-page-backdrop" aria-hidden="true" /> : null}
+      {/*
+       * У сцены VIS-02 крошки живут внутри шапки (см. `.topic-hero-crumbs`):
+       * так страница начинается сразу под шапкой сайта, а не с полосы бумаги.
+       * У остальных тем крошки остаются над содержимым.
+       */}
+      {stageTheme ? null : breadcrumbs}
 
       {heroTheme ? (
         <>
           <div className="topic-hero">
+            {stageTheme ? <div className="topic-hero-crumbs">{breadcrumbs}</div> : null}
             <div className="topic-hero-copy space-y-3">
               <p className="flex items-center gap-2 text-base font-semibold tracking-[0.02em] text-accent normal-case">
                 <TopicMark theme={heroTheme} className="h-8 w-8" />
@@ -127,7 +152,7 @@ export default async function TopicPage({ params }: PageProps) {
 
       {quizzes.length > 0 ? (
         <section aria-labelledby="quizzes-title" className="max-w-3xl space-y-4">
-          <div className="space-y-2">
+          <div className={cn("space-y-2", stageTheme && "stage-note")}>
             <h2 id="quizzes-title" className="text-2xl font-bold">
               Готовые выпуски
             </h2>
@@ -167,7 +192,7 @@ export default async function TopicPage({ params }: PageProps) {
       </div>
 
       {theme === "magic" ? (
-        <p className="max-w-prose text-base text-muted">
+        <p className={cn("max-w-prose text-base text-muted", stageTheme && "stage-note")}>
           Тема по книгам Дж. К. Роулинг. Проект не связан с автором и правообладателями.
         </p>
       ) : null}

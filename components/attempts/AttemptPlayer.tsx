@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/Card";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import type { AttemptState } from "@/lib/attempts/service";
 import { questionLevelLabel } from "@/lib/ui/text";
-import { resolveTopicTheme } from "@/lib/ui/topicThemes";
+import { isTopicStageThemeKey, resolveTopicTheme } from "@/lib/ui/topicThemes";
 import { cn } from "@/lib/utils/cn";
 
 type Question = AttemptState["questions"][number];
@@ -80,6 +80,9 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
   const isLast = currentIndex >= total - 1;
   const resumed = attempt.answeredCount > 0;
   const theme = resolveTopicTheme(attempt.topicSlug, attempt.topicThemeKey);
+  // У сцены VIS-02 заголовок и прогресс стоят на картине темы: тренировка
+  // не выпадает из атмосферы, выбранной на странице темы.
+  const stageHead = isTopicStageThemeKey(theme);
 
   async function submitAnswer() {
     if (!question || !selectedOptionId || feedback) return;
@@ -194,184 +197,199 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="flex items-center gap-2 text-base font-semibold tracking-[0.02em] text-accent normal-case">
-            {theme ? <TopicMark theme={theme} className="h-8 w-8" /> : null}
-            {title}
-          </p>
-          <p className="text-lg font-semibold text-ink">
-            Вопрос {currentIndex + 1} из {total}
-            <span className="block text-base font-normal text-muted">
-              Верных ответов: {correctCount}
-            </span>
-          </p>
+    <div className="attempt-player space-y-6">
+      {/*
+       * Шапка тренировки. У нейтральных тем и уровня A она стоит в колонке
+       * вопроса; у темы со сценой — это плашка цвета сцены во всю ширину
+       * окна, а картина лежит подложкой за всей страницей (`.topic-page`
+       * в `app/attempts/[id]/page.tsx`). Текст читается на том же фоне,
+       * что проверен в unit-тесте палитр.
+       */}
+      <div className={cn("attempt-head", !stageHead && "mx-auto max-w-3xl")}>
+        <div className="attempt-head-body space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="flex items-center gap-2 text-base font-semibold tracking-[0.02em] text-accent normal-case">
+              {theme ? <TopicMark theme={theme} className="h-8 w-8" /> : null}
+              {title}
+            </p>
+            <p className="text-lg font-semibold text-ink">
+              Вопрос {currentIndex + 1} из {total}
+              <span
+                className={cn("text-base font-normal text-muted", stageHead ? "inline" : "block")}
+              >
+                {stageHead ? " · " : ""}Верных ответов: {correctCount}
+              </span>
+            </p>
+          </div>
+          <ProgressBar
+            value={total > 0 ? (answeredCount / total) * 100 : 0}
+            label={`Отвечено ${answeredCount} из ${total}`}
+          />
+          {resumed ? (
+            <p className="text-base text-muted">
+              Вы продолжаете тренировку. Уже отвечено: {answeredCount} из {total}.
+            </p>
+          ) : null}
         </div>
-        <ProgressBar
-          value={total > 0 ? (answeredCount / total) * 100 : 0}
-          label={`Отвечено ${answeredCount} из ${total}`}
-        />
-        {resumed ? (
-          <p className="text-base text-muted">
-            Вы продолжаете тренировку. Уже отвечено: {answeredCount} из {total}.
-          </p>
-        ) : null}
       </div>
 
-      {/* Карточка вопроса всегда белая, независимо от темы: читаемость важнее декора. */}
-      <Card className="space-y-5 bg-white">
-        <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{question.text}</h1>
+      <div className="mx-auto max-w-3xl space-y-6">
+        {/* Карточка вопроса всегда белая, независимо от темы: читаемость важнее декора. */}
+        <Card className="space-y-5 bg-white">
+          <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{question.text}</h1>
 
-        {question.imageUrl ? (
-          <figure className="space-y-2">
-            {/* Внешние иллюстрации: перенос в собственное хранилище — отдельная задача. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={question.imageUrl}
-              alt={question.imageAlt ?? ""}
-              loading="lazy"
-              className="max-h-80 w-full rounded-card border border-line bg-surface object-contain"
-            />
-            {question.imageLicense ? (
-              <figcaption className="text-base text-muted">
-                Лицензия: {question.imageLicense}.{" "}
-                {question.imageSource ? (
-                  <a
-                    href={question.imageSource}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline underline-offset-4"
-                  >
-                    Источник изображения
-                  </a>
-                ) : null}
-              </figcaption>
-            ) : null}
-          </figure>
-        ) : null}
-
-        <fieldset className="space-y-3" disabled={Boolean(feedback) || submitting}>
-          <legend className="text-lg font-semibold text-ink">Выберите один вариант</legend>
-
-          {question.options.map((option, optionIndex) => {
-            const selected = selectedOptionId === option.id;
-            const isCorrectOption = feedback && feedback.correctOptionId === option.id;
-            const isWrongSelection = feedback && selected && !feedback.isCorrect;
-
-            return (
-              <label
-                key={option.id}
-                className={cn(
-                  "flex min-h-14 cursor-pointer items-start gap-3 rounded-control border-2 px-4 py-3 text-lg leading-snug transition-colors",
-                  "border-line-strong bg-surface text-ink hover:bg-accent-soft",
-                  selected && !feedback && "border-accent bg-accent-soft",
-                  isCorrectOption && "border-success bg-success-soft",
-                  isWrongSelection && "border-danger bg-danger-soft",
-                  feedback && "cursor-default",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`question-${question.id}`}
-                  value={option.id}
-                  checked={selected}
-                  onChange={() => setSelectedOptionId(option.id)}
-                  className="mt-1 h-6 w-6 shrink-0 accent-[var(--color-accent)]"
-                />
-                <span>
-                  <span className="font-semibold text-muted">{optionIndex + 1}. </span>
-                  {option.text}
-                </span>
-              </label>
-            );
-          })}
-        </fieldset>
-
-        <div aria-live="polite" className="space-y-4">
-          {feedback ? (
-            <Alert
-              variant={feedback.isCorrect ? "success" : "error"}
-              title={feedback.isCorrect ? "Верно" : "Неверно"}
-            >
-              <p>{feedback.explanation}</p>
-              <p className="mt-2 text-base text-ink-soft">
-                {feedback.isCorrect ? "Начислено баллов: " : "Баллы за участие: "}
-                {feedback.xpAwarded}
-                {typeof feedback.masteryLevel === "number" ? (
-                  <> · Освоение: {questionLevelLabel(feedback.masteryLevel)}</>
-                ) : null}
-              </p>
-            </Alert>
+          {question.imageUrl ? (
+            <figure className="space-y-2">
+              {/* Внешние иллюстрации: перенос в собственное хранилище — отдельная задача. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={question.imageUrl}
+                alt={question.imageAlt ?? ""}
+                loading="lazy"
+                className="max-h-80 w-full rounded-card border border-line bg-surface object-contain"
+              />
+              {question.imageLicense ? (
+                <figcaption className="text-base text-muted">
+                  Лицензия: {question.imageLicense}.{" "}
+                  {question.imageSource ? (
+                    <a
+                      href={question.imageSource}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline underline-offset-4"
+                    >
+                      Источник изображения
+                    </a>
+                  ) : null}
+                </figcaption>
+              ) : null}
+            </figure>
           ) : null}
 
-          {error ? (
-            <Alert variant="error" title="Что-то не получилось">
+          <fieldset className="space-y-3" disabled={Boolean(feedback) || submitting}>
+            <legend className="text-lg font-semibold text-ink">Выберите один вариант</legend>
+
+            {question.options.map((option, optionIndex) => {
+              const selected = selectedOptionId === option.id;
+              const isCorrectOption = feedback && feedback.correctOptionId === option.id;
+              const isWrongSelection = feedback && selected && !feedback.isCorrect;
+
+              return (
+                <label
+                  key={option.id}
+                  className={cn(
+                    "flex min-h-14 cursor-pointer items-start gap-3 rounded-control border-2 px-4 py-3 text-lg leading-snug transition-colors",
+                    "border-line-strong bg-surface text-ink hover:bg-accent-soft",
+                    selected && !feedback && "border-accent bg-accent-soft",
+                    isCorrectOption && "border-success bg-success-soft",
+                    isWrongSelection && "border-danger bg-danger-soft",
+                    feedback && "cursor-default",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={`question-${question.id}`}
+                    value={option.id}
+                    checked={selected}
+                    onChange={() => setSelectedOptionId(option.id)}
+                    className="mt-1 h-6 w-6 shrink-0 accent-[var(--color-accent)]"
+                  />
+                  <span>
+                    <span className="font-semibold text-muted">{optionIndex + 1}. </span>
+                    {option.text}
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+
+          <div aria-live="polite" className="space-y-4">
+            {feedback ? (
+              <Alert
+                variant={feedback.isCorrect ? "success" : "error"}
+                title={feedback.isCorrect ? "Верно" : "Неверно"}
+              >
+                <p>{feedback.explanation}</p>
+                <p className="mt-2 text-base text-ink-soft">
+                  {feedback.isCorrect ? "Начислено баллов: " : "Баллы за участие: "}
+                  {feedback.xpAwarded}
+                  {typeof feedback.masteryLevel === "number" ? (
+                    <> · Освоение: {questionLevelLabel(feedback.masteryLevel)}</>
+                  ) : null}
+                </p>
+              </Alert>
+            ) : null}
+
+            {error ? (
+              <Alert variant="error" title="Что-то не получилось">
+                {error}
+              </Alert>
+            ) : null}
+          </div>
+
+          {!feedback ? (
+            <Button
+              type="button"
+              onClick={() => void submitAnswer()}
+              disabled={!selectedOptionId || submitting}
+              fullWidth
+              className="sm:w-auto"
+            >
+              {submitting ? "Проверяем…" : "Ответить"}
+            </Button>
+          ) : isLast || answeredCount >= total ? (
+            <Button
+              type="button"
+              onClick={() => void finish()}
+              disabled={finishing}
+              fullWidth
+              className="sm:w-auto"
+            >
+              {finishing ? "Подводим итог…" : "Показать результат"}
+            </Button>
+          ) : (
+            <Button type="button" onClick={goNext} fullWidth className="sm:w-auto">
+              Следующий вопрос
+            </Button>
+          )}
+        </Card>
+
+        <div className="space-y-4">
+          {confirmExit ? (
+            <Card className="space-y-4 border-line-strong">
+              <h2 className="text-xl font-bold">Прервать тренировку?</h2>
+              <p className="text-base text-ink-soft">
+                Ответы, которые вы уже дали, сохранятся, баллы за них останутся. Продолжить эту
+                тренировку позже не получится, но можно начать новую.
+              </p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <Button type="button" onClick={() => setConfirmExit(false)} disabled={abandoning}>
+                  Продолжить тренировку
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void abandon()}
+                  disabled={abandoning}
+                >
+                  {abandoning ? "Сохраняем…" : "Прервать и выйти"}
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <div className={cn(stageHead && "stage-note w-fit")}>
+              <Button type="button" variant="quiet" onClick={() => setConfirmExit(true)}>
+                Выйти из тренировки
+              </Button>
+            </div>
+          )}
+
+          {error && confirmExit ? (
+            <Alert variant="error" title="Не удалось выйти">
               {error}
             </Alert>
           ) : null}
         </div>
-
-        {!feedback ? (
-          <Button
-            type="button"
-            onClick={() => void submitAnswer()}
-            disabled={!selectedOptionId || submitting}
-            fullWidth
-            className="sm:w-auto"
-          >
-            {submitting ? "Проверяем…" : "Ответить"}
-          </Button>
-        ) : isLast || answeredCount >= total ? (
-          <Button
-            type="button"
-            onClick={() => void finish()}
-            disabled={finishing}
-            fullWidth
-            className="sm:w-auto"
-          >
-            {finishing ? "Подводим итог…" : "Показать результат"}
-          </Button>
-        ) : (
-          <Button type="button" onClick={goNext} fullWidth className="sm:w-auto">
-            Следующий вопрос
-          </Button>
-        )}
-      </Card>
-
-      <div className="space-y-4">
-        {confirmExit ? (
-          <Card className="space-y-4 border-line-strong">
-            <h2 className="text-xl font-bold">Прервать тренировку?</h2>
-            <p className="text-base text-ink-soft">
-              Уже данные ответы сохранятся, баллы за них останутся. Вернуться к этой тренировке
-              будет нельзя — но можно начать новую.
-            </p>
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <Button type="button" onClick={() => setConfirmExit(false)} disabled={abandoning}>
-                Продолжить тренировку
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => void abandon()}
-                disabled={abandoning}
-              >
-                {abandoning ? "Сохраняем…" : "Прервать и выйти"}
-              </Button>
-            </div>
-          </Card>
-        ) : (
-          <Button type="button" variant="quiet" onClick={() => setConfirmExit(true)}>
-            Выйти из тренировки
-          </Button>
-        )}
-
-        {error && confirmExit ? (
-          <Alert variant="error" title="Не удалось выйти">
-            {error}
-          </Alert>
-        ) : null}
       </div>
     </div>
   );

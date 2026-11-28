@@ -4,7 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { AttemptPlayer } from "@/components/attempts/AttemptPlayer";
 import { getCurrentUser } from "@/lib/auth/currentUser";
 import { getAttemptState } from "@/lib/attempts/service";
-import { resolveTopicTheme } from "@/lib/ui/topicThemes";
+import { isTopicStageThemeKey, resolveTopicTheme } from "@/lib/ui/topicThemes";
+import { cn } from "@/lib/utils/cn";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -32,10 +33,18 @@ export default async function AttemptPage({ params }: PageProps) {
   }
 
   const theme = resolveTopicTheme(attempt.topicSlug, attempt.topicThemeKey);
+  // У сцены VIS-02 картина лежит подложкой за всей страницей тренировки:
+  // узкая полоса-разделитель в этом случае лишняя.
+  const stageTheme = isTopicStageThemeKey(theme);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4" data-topic-theme={theme ?? undefined}>
-      {theme ? <div className="topic-stripe" aria-hidden="true" /> : null}
+    <div
+      className={cn("flex flex-col gap-4", stageTheme && "topic-page")}
+      data-topic-theme={theme ?? undefined}
+    >
+      {/* Подложка: картина за всей страницей тренировки, вопрос — поверх. */}
+      {stageTheme ? <div className="topic-page-backdrop" aria-hidden="true" /> : null}
+      {theme && !stageTheme ? <div className="topic-stripe" aria-hidden="true" /> : null}
       <AttemptPlayer attempt={attempt} />
     </div>
   );

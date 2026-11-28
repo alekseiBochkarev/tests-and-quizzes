@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isTopicStageThemeKey,
   isTopicThemeKey,
   resolveTopicTheme,
   THEME_BY_SLUG,
@@ -8,6 +9,7 @@ import {
   TOPIC_THEME_KEYS,
   TOPIC_THEME_LABELS,
   TOPIC_THEME_SERIF_KEYS,
+  TOPIC_THEME_STAGE_KEYS,
   type TopicThemeKey,
 } from "@/lib/ui/topicThemes";
 
@@ -62,6 +64,32 @@ describe("реестр тем", () => {
     for (const key of TOPIC_THEME_SERIF_KEYS) {
       expect(TOPIC_THEME_KEYS).toContain(key);
     }
+  });
+
+  it("сцена VIS-02 — три темы внутри уровня B", () => {
+    expect(TOPIC_THEME_STAGE_KEYS).toEqual(["cinema", "literature", "magic"]);
+    for (const key of TOPIC_THEME_STAGE_KEYS) {
+      expect(TOPIC_THEME_HERO_KEYS, `сцена ${key} без шапки уровня B`).toContain(key);
+    }
+  });
+});
+
+describe("isTopicStageThemeKey", () => {
+  it("принимает только три темы со сценой", () => {
+    for (const key of TOPIC_THEME_STAGE_KEYS) {
+      expect(isTopicStageThemeKey(key)).toBe(true);
+    }
+    expect(isTopicStageThemeKey("music")).toBe(false);
+    expect(isTopicStageThemeKey("animals")).toBe(false);
+    expect(isTopicStageThemeKey("history")).toBe(false);
+  });
+
+  it("отклоняет пустые и неизвестные значения", () => {
+    expect(isTopicStageThemeKey(null)).toBe(false);
+    expect(isTopicStageThemeKey(undefined)).toBe(false);
+    expect(isTopicStageThemeKey("")).toBe(false);
+    expect(isTopicStageThemeKey("Magic")).toBe(false);
+    expect(isTopicStageThemeKey(7)).toBe(false);
   });
 });
 

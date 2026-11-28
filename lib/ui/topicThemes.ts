@@ -50,6 +50,16 @@ export const TOPIC_THEME_SERIF_KEYS = ["literature", "history"] as const;
 export type TopicSerifThemeKey = (typeof TOPIC_THEME_SERIF_KEYS)[number];
 
 /**
+ * Уровень C (VIS-02): фотографическая сцена во всю ширину окна.
+ * Такой шапке достаётся плотный оверлей, свой текст и полноэкранная высота,
+ * поэтому список ведётся здесь, а не только в CSS: по нему страница решает,
+ * куда ставить хлебные крошки и сцену.
+ */
+export const TOPIC_THEME_STAGE_KEYS = ["cinema", "literature", "magic"] as const;
+
+export type TopicStageThemeKey = (typeof TOPIC_THEME_STAGE_KEYS)[number];
+
+/**
  * Карта «slug темы → ключ оформления».
  *
  * Нужна как фолбэк для тем, у которых `themeKey` ещё не заполнен, а также
@@ -88,6 +98,18 @@ export function isTopicSerifThemeKey(
   value: TopicThemeKey | null | undefined,
 ): value is TopicSerifThemeKey {
   return typeof value === "string" && (TOPIC_THEME_SERIF_KEYS as readonly string[]).includes(value);
+}
+
+/**
+ * Проверяет, что у темы есть фотографическая сцена уровня C (VIS-02).
+ * Такая тема получает полноэкранную шапку; остальные живут на прежней
+ * шапке уровня B (SVG-знак справа) или на нейтральной.
+ *
+ * Вход — `unknown`, как у `isTopicThemeKey`: проверка применяется к значению
+ * из базы, а не только к уже сужённому типу.
+ */
+export function isTopicStageThemeKey(value: unknown): value is TopicStageThemeKey {
+  return typeof value === "string" && (TOPIC_THEME_STAGE_KEYS as readonly string[]).includes(value);
 }
 
 /**
