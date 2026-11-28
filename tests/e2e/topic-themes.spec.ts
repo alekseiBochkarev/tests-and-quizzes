@@ -60,6 +60,18 @@ const NEUTRAL_CATALOG_TOPICS = [
 ] as const;
 
 /**
+ * Cookie-баннер стоит в потоке страницы и сдвигает первый экран вниз.
+ * Для замеров шапки принимаем «только необходимые» через тот же API, что
+ * и баннер: страница рисуется так, как её видит вернувшийся пользователь.
+ */
+async function acceptOnlyNecessaryCookies(page: Page): Promise<void> {
+  const response = await page.request.post("/api/v1/cookies/consent", {
+    data: { analytics: false, marketing: false },
+  });
+  expect(response.ok(), "согласие на необходимые cookie сохранено").toBe(true);
+}
+
+/**
  * Запреты §6.5: логотип, гербы, молния, Дары Смерти, платформа 9¾, замок,
  * кадры и постеры, чужие домены и брендовые шрифты. Проверка по разметке
  * страницы темы — контент вопросов на странице не выводится, поэтому слова
@@ -112,7 +124,9 @@ test.describe("каталог", () => {
       const card = catalogCard(page, topic.title);
       await expect(card, `карточка «${topic.title}»`).toHaveCount(1);
 
-      await expect(card.locator(".topic-card-band"), `«${topic.title}»: полоса 3 px`).toHaveCount(1);
+      await expect(card.locator(".topic-card-band"), `«${topic.title}»: полоса 3 px`).toHaveCount(
+        1,
+      );
 
       const mark = card.locator("svg");
       await expect(mark, `«${topic.title}»: знак темы`).toHaveCount(1);
@@ -152,6 +166,11 @@ test.describe("каталог", () => {
 test.describe("страница темы, уровень B", () => {
   for (const topic of HERO_TOPICS) {
     test(`${topic.slug}: шапка-сцена, ключ темы и полоса`, async ({ page }) => {
+      if (STAGE_THEMES.has(topic.theme)) {
+        // Cookie-баннер в потоке сдвинул бы сцену вниз: замеряем первый экран
+        // у вернувшегося пользователя.
+        await acceptOnlyNecessaryCookies(page);
+      }
       await page.goto(`/tests/${topic.slug}`);
 
       const container = page.locator(`[data-topic-theme="${topic.theme}"]`);
@@ -161,16 +180,25 @@ test.describe("страница темы, уровень B", () => {
       await expect(hero, "шапка темы должна быть").toBeVisible();
 
       if (STAGE_THEMES.has(topic.theme)) {
-        // VIS-02: сцена — фон CSS, декоративный SVG уступает ей место.
+        // VIS-02: сцена — фон CSS за всей страницей, декоративный SVG уступает
+        // ей место, а узкая полоса под полноэкранной шапкой убрана.
         await expect(
           hero.locator("svg.topic-hero-art"),
           "SVG-знак у фотографической сцены скрыт",
         ).toBeHidden();
+        await expect(
+          page.locator(".topic-hero + .topic-stripe"),
+          "полоса под сценой скрыта",
+        ).toBeHidden();
 
-        const background = await hero.evaluate((element) => getComputedStyle(element).backgroundImage);
-        expect(background, "сцена подключена из своей папки").toContain(
-          `/themes/${topic.theme}/`,
+        const backdrop = page.locator(".topic-page-backdrop");
+        await expect(backdrop, "подложка страницы").toHaveCount(1);
+        await expect(backdrop, "подложка видна").toBeVisible();
+
+        const background = await backdrop.evaluate(
+          (element) => getComputedStyle(element).backgroundImage,
         );
+        expect(background, "сцена подключена из своей папки").toContain(`/themes/${topic.theme}/`);
 
         // Браузер раскрывает относительные url() в абсолютные: проверяем,
         // что все они ведут на собственный домен, а не на CDN.
@@ -185,6 +213,41 @@ test.describe("страница темы, уровень B", () => {
         const heroBox = await hero.boundingBox();
         expect(heroBox?.height ?? 0, "сцена не ниже 400 px").toBeGreaterThanOrEqual(400);
 
+        // Полноэкранный первый экран: шапка начинается сразу под шапкой сайта
+        // и занимает всю ширину окна, крошки живут внутри сцены.
+        const layout = await page.evaluate(() => {
+          const header = document.querySelector("header")?.getBoundingClientRect();
+          const heroRect = document.querySelector(".topic-hero")?.getBoundingClientRect();
+          const backdrop = document.querySelector(".topic-page-backdrop");
+          return {
+            headerBottom: Math.round(header?.bottom ?? 0),
+            heroTop: Math.round(heroRect?.top ?? 0),
+            heroWidth: Math.round(heroRect?.width ?? 0),
+            viewportWidth: window.innerWidth,
+            crumbsInHero: document.querySelector(".topic-hero .topic-hero-crumbs") !== null,
+            backdropPosition: backdrop ? getComputedStyle(backdrop).position : "",
+          };
+        });
+        expect(layout.heroTop, "над сценой нет полосы бумаги").toBe(layout.headerBottom);
+        expect(layout.heroWidth, "сцена во всю ширину окна").toBe(layout.viewportWidth);
+        expect(layout.crumbsInHero, "крошки входят в сцену").toBe(true);
+
+        // Картина живёт за всей страницей: слой окна не уезжает при прокрутке
+        // и остаётся во весь экран даже там, где начинаются карточки.
+        expect(layout.backdropPosition, "подложка закреплена к окну").toBe("fixed");
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        const scrolled = await page.evaluate(() => {
+          const rect = document.querySelector(".topic-page-backdrop")?.getBoundingClientRect();
+          return {
+            top: Math.round(rect?.top ?? -1),
+            bottom: Math.round(rect?.bottom ?? -1),
+            height: Math.round(rect?.height ?? 0),
+            viewport: window.innerHeight,
+          };
+        });
+        expect(scrolled.top, "подложка остаётся в окне при прокрутке").toBe(0);
+        expect(scrolled.height, "подложка во всю высоту окна").toBe(scrolled.viewport);
+
         const inkLight = await hero.evaluate((element) =>
           getComputedStyle(element).getPropertyValue("--color-ink").trim(),
         );
@@ -192,14 +255,13 @@ test.describe("страница темы, уровень B", () => {
       } else {
         const scene = hero.locator("svg.topic-hero-art");
         await expect(scene, "сцена в шапке").toBeVisible();
+        await expect(page.locator(".topic-stripe"), "полоса темы").toBeVisible();
 
         // Сцена — собственная inline-SVG: ни внешних файлов, ни растровых вставок.
         const sceneMarkup = await scene.evaluate((element) => element.outerHTML);
         expect(sceneMarkup).not.toMatch(/https?:\/\//);
         expect(sceneMarkup).not.toMatch(/<image|<use|xlink:href/i);
       }
-
-      await expect(page.locator(".topic-stripe"), "полоса темы").toBeVisible();
 
       // `body` тема не перекрашивает: меняются только акцент и декор (§7.2, §10).
       await expect(page.locator("body")).toHaveCSS("background-color", BODY_BACKGROUND);
@@ -243,7 +305,9 @@ test.describe("страница темы, уровень B", () => {
     await expect(hero.locator("svg.topic-hero-art"), "SVG-знак скрыт").toBeHidden();
 
     const sizes = await page.evaluate(() => ({
-      heroWidth: Math.round(document.querySelector(".topic-hero")?.getBoundingClientRect().width ?? 0),
+      heroWidth: Math.round(
+        document.querySelector(".topic-hero")?.getBoundingClientRect().width ?? 0,
+      ),
       viewport: document.documentElement.clientWidth,
       scrollWidth: document.documentElement.scrollWidth,
     }));
@@ -251,7 +315,12 @@ test.describe("страница темы, уровень B", () => {
     expect(sizes.heroWidth, "сцена во всю ширину экрана").toBe(sizes.viewport);
     expect(sizes.scrollWidth, "горизонтального скролла нет").toBe(sizes.viewport);
 
-    const background = await hero.evaluate((element) => getComputedStyle(element).backgroundImage);
+    const backdrop = page.locator(".topic-page-backdrop");
+    await expect(backdrop, "подложка страницы").toBeVisible();
+
+    const background = await backdrop.evaluate(
+      (element) => getComputedStyle(element).backgroundImage,
+    );
     expect(background, "мобильный кроп 800 px").toContain("/themes/literature/stage-800");
   });
 
@@ -344,17 +413,67 @@ test.describe("плеер", () => {
     await login(page, email);
     await expect(page).toHaveURL(/\/account$/);
 
+    await acceptOnlyNecessaryCookies(page);
     await page.goto("/tests/soviet-cinema");
     await page.getByRole("button", { name: /^Начать: \d+ вопрос/ }).click();
 
     await expect(page).toHaveURL(/\/attempts\/[^/]+$/);
+    // Клик по «Начать» прокручивает страницу к блоку запуска, и после
+    // перехода шапка сайта остаётся за кадром. Возвращаемся к первому экрану.
+    await page.evaluate(() => {
+      document.documentElement.style.scrollBehavior = "auto";
+      window.scrollTo(0, 0);
+    });
     await expect(page.getByRole("heading", { level: 1 }), "вопрос виден").toBeVisible();
 
     await expect(
       page.locator('[data-topic-theme="cinema"]'),
       "ключ оформления на контейнере плеера",
     ).toHaveCount(1);
-    await expect(page.locator(".topic-stripe"), "полоса темы").toBeVisible();
+
+    // VIS-02: тренировка продолжается в атмосфере темы. Картина — подложкой
+    // за всей страницей, текст — на плотной плашке сцены; узкая полоса
+    //-разделитель в этом случае не нужна.
+    await expect(page.locator(".topic-stripe"), "полосы-разделителя нет").toHaveCount(0);
+
+    const head = page.locator(".attempt-head");
+    await expect(head, "шапка тренировки").toBeVisible();
+    await expect(page.locator(".topic-page-backdrop"), "подложка страницы").toBeVisible();
+
+    const headLayout = await page.evaluate(() => {
+      const header = document.querySelector("header")?.getBoundingClientRect();
+      const headRect = document.querySelector(".attempt-head")?.getBoundingClientRect();
+      const backdrop = document.querySelector(".topic-page-backdrop");
+      const head = document.querySelector(".attempt-head");
+      const card = document.querySelector(".rounded-card");
+      return {
+        headerBottom: Math.round(header?.bottom ?? 0),
+        headTop: Math.round(headRect?.top ?? 0),
+        headWidth: Math.round(headRect?.width ?? 0),
+        viewportWidth: window.innerWidth,
+        backdropPosition: backdrop ? getComputedStyle(backdrop).position : "",
+        backdropBackground: backdrop ? getComputedStyle(backdrop).backgroundImage : "",
+        headBackground: head ? getComputedStyle(head).backgroundColor : "",
+        cardTop: Math.round(card?.getBoundingClientRect().top ?? 0),
+        viewportHeight: window.innerHeight,
+      };
+    });
+
+    expect(headLayout.headTop, "сцена начинается сразу под шапкой сайта").toBe(
+      headLayout.headerBottom,
+    );
+    expect(headLayout.headWidth, "шапка во всю ширину окна").toBe(headLayout.viewportWidth);
+    // Картина живёт за всей страницей: слой закреплён к окну и лежит под карточками.
+    expect(headLayout.backdropPosition, "подложка закреплена к окну").toBe("fixed");
+    expect(headLayout.backdropBackground, "картина из папки своей темы").toContain(
+      `${APP_URL}/themes/cinema/`,
+    );
+    // Текст стоит на сплошном тоне сцены, а не на кадре: контраст гарантирован.
+    expect(headLayout.headBackground).toBe("rgb(20, 13, 9)");
+    // Вопрос остаётся на первом экране.
+    expect(headLayout.cardTop, "карточка вопроса видна без прокрутки").toBeLessThan(
+      headLayout.viewportHeight,
+    );
 
     // Знак темы — единственная SVG темы: декора поверх вопроса нет.
     await expect(page.locator(MARK_SELECTOR), "знак темы").toHaveCount(1);
@@ -364,5 +483,22 @@ test.describe("плеер", () => {
       "rgb(255, 255, 255)",
     );
     await expect(questionCard(page).locator(".topic-hero-art")).toHaveCount(0);
+  });
+
+  test("история: у темы без сцены плеер остаётся прежним", async ({ page }) => {
+    const email = await registerAndVerify(page, "vis-player-flat");
+    await login(page, email);
+    await expect(page).toHaveURL(/\/account$/);
+
+    await page.goto("/tests/history");
+    await page.getByRole("button", { name: /^Начать: \d+ вопрос/ }).click();
+    await expect(page).toHaveURL(/\/attempts\/[^/]+$/);
+
+    await expect(page.locator(".topic-stripe"), "полоса темы").toBeVisible();
+    await expect(page.locator(".topic-page-backdrop"), "сцены в плеере нет").toHaveCount(0);
+    await expect(questionCard(page), "карточка вопроса белая").toHaveCSS(
+      "background-color",
+      "rgb(255, 255, 255)",
+    );
   });
 });
