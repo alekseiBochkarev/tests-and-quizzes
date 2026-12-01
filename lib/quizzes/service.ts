@@ -42,7 +42,9 @@ function playableCount(links: readonly QuizQuestionLink[], topicId: string): num
 export async function getTopicQuizzes(topicId: string): Promise<TopicQuizSummary[]> {
   const quizzes = await prisma.quiz.findMany({
     where: { topicId, status: ContentStatus.PUBLISHED },
-    orderBy: [{ createdAt: "asc" }, { title: "asc" }],
+    // `createdAt` одинаковый у выпусков, собранных одним запуском, поэтому
+    // порядок добираем по slug: release-1, release-2, release-3.
+    orderBy: [{ createdAt: "asc" }, { slug: "asc" }],
     select: {
       id: true,
       slug: true,

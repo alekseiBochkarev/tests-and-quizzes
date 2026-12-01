@@ -1,5 +1,9 @@
 import { ContentStatus } from "@/lib/generated/prisma/enums";
 
+import { QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS } from "./releasePlan";
+
+export { QUIZ_MAX_QUESTIONS, QUIZ_MIN_QUESTIONS };
+
 /**
  * Правила готового выпуска.
  *
@@ -7,9 +11,6 @@ import { ContentStatus } from "@/lib/generated/prisma/enums";
  * архивации вопросов в наборе осталось меньше 10, выпуск скрывается: обещать
  * «тест на 10 вопросов» и показать 7 нельзя.
  */
-
-export const QUIZ_MIN_QUESTIONS = 10;
-export const QUIZ_MAX_QUESTIONS = 12;
 
 export function isPlayableQuizSize(questionCount: number): boolean {
   return (

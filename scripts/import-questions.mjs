@@ -17,6 +17,11 @@
  * Демо-контент: после импорта вопросы с `isDemo = true` в затронутых темах
  * скрываются (`ARCHIVED`), но только если в теме есть опубликованный реальный
  * вопрос. Флаг `--keep-demo` это поведение отключает.
+ *
+ * Полная синхронизация темы: `--prune-missing` архивирует опубликованные
+ * реальные вопросы темы, которых нет в файле. Нужен после редакционной правки
+ * формулировок: импорт видит в них новые вопросы и не может отличить правку от
+ * дополнения. Файл при этом должен содержать всю тему.
  */
 import "dotenv/config";
 
@@ -52,6 +57,7 @@ let jsonMode = false;
  * @property {boolean} dryRun
  * @property {boolean} createTopics
  * @property {boolean} keepDemo
+ * @property {boolean} pruneMissing
  * @property {boolean} strict
  * @property {boolean} json
  * @property {string | null} report
@@ -70,6 +76,7 @@ function printUsage() {
   --dry-run          показать план без записи в БД
   --create-topics    создавать отсутствующие темы из маппинга
   --keep-demo        не скрывать демо-вопросы в темах с реальным контентом
+  --prune-missing    архивировать опубликованные вопросы темы, которых нет в файле
   --strict           откатить всё, если есть ошибки валидации
   --json             вывести только JSON-отчёт (для CI)
   --report <path>    сохранить JSON-отчёт в файл
@@ -88,6 +95,7 @@ function parseArgs(argv) {
     dryRun: false,
     createTopics: false,
     keepDemo: false,
+    pruneMissing: false,
     strict: false,
     json: false,
     report: null,
@@ -135,6 +143,9 @@ function parseArgs(argv) {
         break;
       case "--keep-demo":
         args.keepDemo = takeBoolean(true);
+        break;
+      case "--prune-missing":
+        args.pruneMissing = takeBoolean(true);
         break;
       case "--strict":
         args.strict = takeBoolean(true);
@@ -200,6 +211,7 @@ async function loadJson(filePath, label) {
  * @property {number} replaced
  * @property {number} skipped
  * @property {number} draft
+ * @property {number} pruned
  * @property {boolean} topicCreated
  */
 
@@ -856,6 +868,7 @@ async function main() {
               notImported: plan.items.length,
               draft: plan.items.filter((item) => item.status === "DRAFT").length,
               demoArchived: 0,
+              pruned: 0,
               withContext: plan.items.filter((item) => item.context !== null).length,
               ...countBySeverity(issues),
             },
@@ -894,6 +907,7 @@ async function main() {
     notImported: 0,
     draft: 0,
     demoArchived: 0,
+    pruned: 0,
     withContext: plan.items.filter((item) => item.context !== null).length,
   };
 
@@ -1017,6 +1031,7 @@ async function main() {
         replaced: 0,
         skipped: 0,
         draft: 0,
+        pruned: 0,
         topicCreated: target.created,
       };
 
@@ -1055,6 +1070,43 @@ async function main() {
       }
 
       topicStats.set(slug, stats);
+    }
+
+    // Полная синхронизация темы с файлом: редакционная правка формулировки
+    // создаёт вопрос с новым хешем, а старая версия остаётся опубликованной.
+    // Флаг включаем осознанно: файл должен содержать всю тему, иначе лишние
+    // вопросы уйдут в архив.
+    if (args.pruneMissing) {
+      for (const stats of topicStats.values()) {
+        const target = resolved.get(stats.topicSlug);
+        if (!target || target.id === null || target.id === "__missing__") continue;
+
+        const hashes = plan.items
+          .filter((item) => item.topicSlug === stats.topicSlug)
+          .map((item) => item.contentHash);
+
+        const stale = await client.query(
+          `SELECT id FROM "Question"
+            WHERE "topicId" = $1
+              AND "isDemo" = false
+              AND status = 'PUBLISHED'
+              AND ("contentHash" IS NULL OR NOT ("contentHash" = ANY($2::text[])))`,
+          [target.id, hashes],
+        );
+        if (stale.rowCount === 0) continue;
+
+        if (!args.dryRun) {
+          await client.query(
+            `UPDATE "Question"
+                SET status = 'ARCHIVED', "updatedAt" = $2
+              WHERE id = ANY($1::text[])`,
+            [stale.rows.map((row) => row.id), now],
+          );
+        }
+
+        counts.pruned += stale.rowCount;
+        stats.pruned += stale.rowCount;
+      }
     }
 
     if (!args.keepDemo) {
@@ -1154,6 +1206,11 @@ async function main() {
         `${args.dryRun ? "Будет скрыто" : "Скрыто"} демо-вопросов в темах с реальным контентом: ${counts.demoArchived}`,
       );
     }
+    if (args.pruneMissing) {
+      console.log(
+        `${args.dryRun ? "Будет скрыто" : "Скрыто"} устаревших вопросов, которых нет в файле: ${counts.pruned}`,
+      );
+    }
     if (!args.dryRun) {
       console.log(`Пересчитано записей прогресса по темам: ${progressRecalculated}`);
     }
@@ -1164,7 +1221,7 @@ async function main() {
       const title = resolved.get(stats.topicSlug)?.title ?? stats.topicSlug;
       const createdMark = stats.topicCreated ? " [тема создана]" : "";
       console.log(
-        `- ${title} (${stats.categorySlug}/${stats.topicSlug})${createdMark}: создано ${stats.created}, обновлено ${stats.updated}, новых версий ${stats.replaced}, пропущено ${stats.skipped}, черновиков ${stats.draft}`,
+        `- ${title} (${stats.categorySlug}/${stats.topicSlug})${createdMark}: создано ${stats.created}, обновлено ${stats.updated}, новых версий ${stats.replaced}, пропущено ${stats.skipped}, черновиков ${stats.draft}, скрыто устаревших ${stats.pruned}`,
       );
     }
     printIssues(issues);

@@ -167,6 +167,17 @@ async function upsertQuiz(client, topic, topicId) {
   if (topic.questions.length < QUIZ_MIN_QUESTIONS) return false;
 
   const quizId = `seed-quiz-${topic.slug}`;
+
+  // Реальный выпуск собирает `npm run db:releases`; повторный сид не должен
+  // затирать его состав ссылками на архивные демо-вопросы.
+  const existing = await client.query(
+    `SELECT "isDemo" FROM "Quiz"
+      WHERE id = $1 OR ("topicId" = $2 AND slug = 'release-1')
+      LIMIT 1`,
+    [quizId, topicId],
+  );
+  if (existing.rowCount > 0 && existing.rows[0].isDemo === false) return false;
+
   const title = `${topic.title}: основной выпуск`;
   const description = `Набор из ${QUIZ_QUESTION_LIMIT} вопросов по теме «${topic.title}».`;
 
