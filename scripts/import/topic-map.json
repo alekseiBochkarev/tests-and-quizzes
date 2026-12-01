@@ -17,6 +17,7 @@
     "Песни и музыка": { "category": "iskusstvo", "topic": "music" },
     "Кино": { "category": "kino", "topic": "cinema", "title": "Кино" },
     "Советское кино": { "category": "kino", "topic": "soviet-cinema" },
+    "Гарри Поттер": { "category": "kino", "topic": "harry-potter", "title": "Гарри Поттер" },
     "Спорт": { "category": "krugozor", "topic": "sport" },
     "Техника": { "category": "krugozor", "topic": "technology" },
     "Технологии": { "category": "krugozor", "topic": "technology" },
