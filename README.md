@@ -28,6 +28,7 @@
 | [`docs/tasks/12-content-batch.md`](docs/tasks/12-content-batch.md)             | CNT-02: 8 тем × 60 вопросов, партии «Советское кино» и «Песни и музыка», формат, факт-чек, импорт и откат.                                                |
 | [`docs/tasks/13-visual-themes.md`](docs/tasks/13-visual-themes.md)             | VIS-01: тематическое оформление — 9 палитр, возрастные профили разделов, сцены, `Topic.themeKey`, админка, контраст и откат.                              |
 | [`docs/tasks/14-harry-potter-content.md`](docs/tasks/14-harry-potter-content.md) | HP-01: отдельная партия «Гарри Поттер» на 60 вопросов вне CNT-02, состав, факт-чек, импорт и юридическая рамка.                                         |
+| [`docs/tasks/15-content-fact-check.md`](docs/tasks/15-content-fact-check.md)   | CNT-06: факт-чек девяти партий — объём, методика, восемь исправлений, спорные места и границы проверки.                                                   |
 | [`docs/design/theme-image-prompts.md`](docs/design/theme-image-prompts.md)     | VIS-02: промты сцен на 16 тем, негативы, чек-лист приёмки, производные, журнал замеров и подключение картинок.                                           |
 
 Макет арт-дирекшена: [`docs/prototypes/13-visual-themes.html`](docs/prototypes/13-visual-themes.html)
@@ -88,7 +89,7 @@
 - dev-mailbox `/_dev/mailbox` (только при `APP_ENV != production`), `/api/health`, security-заголовки в `proxy.ts`;
 - unit-тесты прогресса и auth, Playwright e2e и axe, workflow GitHub Actions.
 
-Что дальше: редакционный workflow и аудит (CNT-05), остальные темы контентной партии до 480+ вопросов (CNT-02), витринные иллюстрации и OG-карточки тем (VIS-02), финальные юридические тексты (ACC-04), гостевой режим и merge, награды и дипломы, смена email.
+Что дальше: реальные выпуски по темам из готовых партий (540 вопросов вычитаны и проверены), staging (OPS-01), редакционный workflow и аудит (CNT-05), витринные иллюстрации и OG-карточки тем (VIS-02), финальные юридические тексты (ACC-04), гостевой режим и merge, награды и дипломы, смена email.
 
 ## Быстрый старт (≤ 10 минут)
 
