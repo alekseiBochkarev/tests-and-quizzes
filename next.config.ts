@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Standalone-сборка для Docker-образа staging (OPS-01): server.js и только
+  // нужные node_modules. Локальные `next dev` и `next start` не меняются.
+  output: "standalone",
   // В каталоге пользователя выше есть посторонний package-lock.json;
   // фиксируем корень Turbopack, чтобы сборка не предупреждала о нём.
   // Не создаём автоматически AGENTS.md/CLAUDE.md: служебные файлы

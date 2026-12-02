@@ -10,8 +10,10 @@ build/
 .env
 .env.local
 .env.*.local
-# Шаблон env коммитится, в нём нет реальных значений
+.env.staging
+# Шаблоны env коммитятся, в них нет реальных значений
 !.env.example
+!.env.staging.example
 
 # Локальные артефакты
 logs/

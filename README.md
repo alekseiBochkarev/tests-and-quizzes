@@ -29,6 +29,7 @@
 | [`docs/tasks/13-visual-themes.md`](docs/tasks/13-visual-themes.md)             | VIS-01: тематическое оформление — 9 палитр, возрастные профили разделов, сцены, `Topic.themeKey`, админка, контраст и откат.                              |
 | [`docs/tasks/14-harry-potter-content.md`](docs/tasks/14-harry-potter-content.md) | HP-01: отдельная партия «Гарри Поттер» на 60 вопросов вне CNT-02, состав, факт-чек, импорт и юридическая рамка.                                         |
 | [`docs/tasks/15-content-fact-check.md`](docs/tasks/15-content-fact-check.md)   | CNT-06: факт-чек девяти партий — объём, методика, восемь исправлений, спорные места и границы проверки.                                                   |
+| [`docs/ops/staging.md`](docs/ops/staging.md)                                   | OPS-01: staging-стенд на Docker Compose — HTTPS, basic auth, Mailpit, миграции, контент, smoke-проверка, обновление и откат.                              |
 | [`docs/design/theme-image-prompts.md`](docs/design/theme-image-prompts.md)     | VIS-02: промты сцен на 16 тем, негативы, чек-лист приёмки, производные, журнал замеров и подключение картинок.                                           |
 
 Макет арт-дирекшена: [`docs/prototypes/13-visual-themes.html`](docs/prototypes/13-visual-themes.html)
@@ -60,7 +61,7 @@
 
 ## Статус
 
-**Sprint 1 «Фундамент»: реализован.** **Sprint 2 «Учебный контур»: реализован (12.11.2026).** **CNT-01 «Импорт из `forms_writer`»: реализован (23.11.2026).** **LRN-01 «Готовые выпуски»: реализован (23.11.2026), реальные выпуски из партий собраны (02.12.2026).** **LRN-02 «Тест дня»: реализован (24.11.2026).** **CNT-03 «Админ-каркас и роли»: реализован (24.11.2026).** **CNT-04 «CRUD тем и вопросов с импортом в админке»: реализован (24.11.2026).** **ACC-03 «Cookie-баннер и аудит согласий»: реализован (24.11.2026).** **ACC-01 «Удаление аккаунта и экспорт данных»: реализован (25.11.2026).** **GRW-01 «Шаринг результата и OG-карточка»: реализован (25.11.2026).** **VIS-01 «Тематическое оформление тем»: реализован в ветке `task/vis-01-visual-themes` (28.11.2026), ждёт merge.** Локальные проверки — lint, typecheck, unit-тесты, build и e2e-сценарии — зелёные.
+**Sprint 1 «Фундамент»: реализован.** **Sprint 2 «Учебный контур»: реализован (12.11.2026).** **CNT-01 «Импорт из `forms_writer`»: реализован (23.11.2026).** **LRN-01 «Готовые выпуски»: реализован (23.11.2026), реальные выпуски из партий собраны (02.12.2026).** **LRN-02 «Тест дня»: реализован (24.11.2026).** **CNT-03 «Админ-каркас и роли»: реализован (24.11.2026).** **CNT-04 «CRUD тем и вопросов с импортом в админке»: реализован (24.11.2026).** **ACC-03 «Cookie-баннер и аудит согласий»: реализован (24.11.2026).** **ACC-01 «Удаление аккаунта и экспорт данных»: реализован (25.11.2026).** **GRW-01 «Шаринг результата и OG-карточка»: реализован (25.11.2026).** **OPS-01 «Staging-деплой»: реализован (02.12.2026).** **VIS-01 «Тематическое оформление тем»: реализован в ветке `task/vis-01-visual-themes` (28.11.2026), ждёт merge.** Локальные проверки — lint, typecheck, unit-тесты, build и e2e-сценарии — зелёные.
 
 Что уже работает:
 
@@ -89,7 +90,7 @@
 - dev-mailbox `/_dev/mailbox` (только при `APP_ENV != production`), `/api/health`, security-заголовки в `proxy.ts`;
 - unit-тесты прогресса и auth, Playwright e2e и axe, workflow GitHub Actions.
 
-Что дальше: staging (OPS-01), редакционный workflow и аудит (CNT-05), витринные иллюстрации и OG-карточки тем (VIS-02), финальные юридические тексты (ACC-04), гостевой режим и merge, награды и дипломы, смена email. Реальные выпуски уже собраны: восемь тем × три выпуска по 12 вопросов; «Гарри Поттер» ждёт подтверждения прав.
+Что дальше: production, бэкапы и откат (OPS-02), редакционный workflow и аудит (CNT-05), витринные иллюстрации и OG-карточки тем (VIS-02), финальные юридические тексты (ACC-04), гостевой режим и merge, награды и дипломы, смена email. Реальные выпуски уже собраны: восемь тем × три выпуска по 12 вопросов; «Гарри Поттер» ждёт подтверждения прав.
 
 ## Быстрый старт (≤ 10 минут)
 
@@ -122,6 +123,26 @@ npm run dev
 Откройте `http://localhost:3000`. Если порт 5432 занят, задайте `DB_PORT=5433` в `.env` и поправьте порт в `DATABASE_URL` (в репозитории разработчика используется 5433).
 
 Письма в dev-режиме не отправляются наружу: они пишутся в `logs/dev-mail.log` и доступны на `http://localhost:3000/_dev/mailbox`.
+
+## Staging-стенд
+
+Отдельный закрытый стенд для показа и юзабилити-сессий 55+ разворачивается на
+VPS через Docker Compose: PostgreSQL 16, standalone-образ приложения, Caddy
+с автоматическим HTTPS, basic auth и `noindex`, Mailpit вместо реальной почты.
+Секреты живут только в `.env.staging` на сервере.
+
+```bash
+cp .env.staging.example .env.staging      # заполнить домен, пароль, секреты
+docker compose --env-file .env.staging -f docker-compose.staging.yml build
+docker compose --env-file .env.staging -f docker-compose.staging.yml up -d db mailpit
+docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm migrate
+docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm content
+docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app caddy
+```
+
+Проверка стенда — `npm run smoke:staging -- --url https://stage.<домен> --basic логин:пароль`.
+Полная инструкция: запуск, обновление, откат, эксплуатация и типичные проблемы —
+[`docs/ops/staging.md`](docs/ops/staging.md).
 
 ## Переменные окружения
 
@@ -162,6 +183,8 @@ npm run dev
 | `npm run db:seed`                          | Идемпотентный демо-контент: 5 разделов, 14 тем, 122 вопроса, 4 выпуска. |
 | `npm run db:import`                        | Импорт вопросов из `forms_writer` (см. ниже).                           |
 | `npm run db:releases`                      | Собрать реальные выпуски из `content/batches` (идемпотентно).           |
+| `npm run content:bootstrap`                | Сид → импорт девяти партий → реальные выпуски (для staging и dev).      |
+| `npm run smoke:staging`                    | Сквозная проверка стенда по HTTP (см. `docs/ops/staging.md`).           |
 | `npm run db:test:up`                       | Создать `quiz_test`, если её нет.                                       |
 | `npm run db:test:deploy`                   | Применить миграции к `quiz_test`.                                       |
 | `npm run db:test:reset`                    | Очистить и заново мигрировать **только** `quiz_test`.                   |
@@ -364,6 +387,10 @@ tests/e2e/           # Playwright: auth, guard, обучение, размер �
 scripts/db-test.mjs  # управление quiz_test
 scripts/user-role.mjs # выдача роли по email для админки
 docker/init/         # создание quiz_test при первом старте контейнера
+Dockerfile           # staging-образ: runner (standalone) и tools (миграции, контент)
+docker-compose.staging.yml # стенд: db, mailpit, migrate, app, caddy, content
+docker/Caddyfile     # HTTPS, basic auth и noindex для стенда
+docs/ops/            # эксплуатация: staging, обновление, откат, smoke-проверка
 assets/fonts/        # Golos Text (OFL) для OG-карточек: next/og не умеет кириллицу по умолчанию
 proxy.ts             # security-заголовки, CSP, HSTS в production
 ```

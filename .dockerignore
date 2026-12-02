@@ -1,0 +1,21 @@
+# Всё, что не нужно внутри образа.
+.git
+.github
+.next
+node_modules
+logs
+test-results
+playwright-report
+coverage
+
+# Секреты и локальные настройки: значения приходят из окружения контейнера.
+.env
+.env.*
+!.env.example
+
+# Мусор IDE и ОС
+.opencode
+.agents
+.claude
+.windsurf
+*.log

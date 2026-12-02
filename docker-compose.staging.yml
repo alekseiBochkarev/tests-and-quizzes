@@ -1,0 +1,144 @@
+# Staging-стенд «Тестов и квизов» (OPS-01).
+#
+# Запуск только вместе с файлом окружения:
+#   docker compose --env-file .env.staging -f docker-compose.staging.yml up -d
+#
+# Сервисы:
+#   db       — PostgreSQL 16, наружу не публикуется;
+#   mailpit  — локальный SMTP-приёмник писем и веб-ящик на 127.0.0.1;
+#   migrate  — одноразовый прогон `prisma migrate deploy`;
+#   app      — приложение Next.js (standalone-образ);
+#   caddy    — HTTPS, basic auth и noindex;
+#   content  — одноразовая загрузка контента, запускается вручную (профиль content).
+#
+# Секретов в файле нет: значения приходят из .env.staging, который
+# в репозиторий не попадает.
+
+name: tests-quizzes-staging
+
+x-app-environment: &app-environment
+  APP_ENV: production
+  APP_URL: https://${STAGING_DOMAIN}
+  DATABASE_URL: postgresql://quiz:${POSTGRES_PASSWORD}@db:5432/quiz?schema=public
+  AUTH_SECRET: ${AUTH_SECRET}
+  # Приложение стоит за Caddy: без флага rate-limit увидит IP контейнера.
+  TRUST_PROXY: "true"
+  # Реальная отправка не нужна: письма складываются в Mailpit.
+  MAIL_TRANSPORT: smtp
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  SMTP_SECURE: "false"
+  MAIL_FROM: "Тесты и квизы <no-reply@${STAGING_DOMAIN}>"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quiz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: quiz
+    volumes:
+      - pgdata-staging:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quiz -d quiz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - internal
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: "500"
+    ports:
+      # Веб-ящик только с самого сервера: письма содержат токены.
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    networks:
+      - internal
+
+  migrate:
+    build:
+      context: .
+      target: tools
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - internal
+
+  app:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    networks:
+      - internal
+
+  content:
+    profiles: ["content"]
+    build:
+      context: .
+      target: tools
+    command:
+      - node
+      - --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
+      - scripts/bootstrap-content.mjs
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      STAGING_DOMAIN: ${STAGING_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+      STAGING_AUTH_USER: ${STAGING_AUTH_USER}
+      STAGING_AUTH_HASH: ${STAGING_AUTH_HASH}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - internal
+
+volumes:
+  pgdata-staging:
+  caddy-data:
+  caddy-config:
+
+networks:
+  internal:

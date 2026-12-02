@@ -1,0 +1,28 @@
+{
+	# staging-стенд: настоящий сертификат Let's Encrypt, но сайт закрыт паролем
+	# и закрыт от поисковиков (OPS-01).
+	email {$ACME_EMAIL}
+}
+
+{$STAGING_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		-Server
+	}
+
+	# Проверка доступности остаётся без пароля: по ней смотрит мониторинг
+	# и docker healthcheck. Секретов в ответе нет.
+	handle /api/health {
+		reverse_proxy app:3000
+	}
+
+	handle {
+		basic_auth {
+			{$STAGING_AUTH_USER} {$STAGING_AUTH_HASH}
+		}
+
+		reverse_proxy app:3000
+	}
+}
