@@ -88,8 +88,8 @@ function run(scriptPath, args, label) {
   }
 }
 
-run("scripts/seed.mjs", ["scripts/seed.mjs"], "Разделы каталога и демо-контент");
-
+// Сначала проверяем все файлы: незачем наполовину наполнять базу, если
+// одной партии не хватает.
 const batches = includeHp ? [...BATCH_FILES, HP_BATCH] : BATCH_FILES;
 
 for (const file of batches) {
@@ -98,6 +98,12 @@ for (const file of batches) {
     console.error(`Нет файла партии: ${fullPath}`);
     process.exit(1);
   }
+}
+
+run("scripts/seed.mjs", ["scripts/seed.mjs"], "Разделы каталога и демо-контент");
+
+for (const file of batches) {
+  const fullPath = path.join("content", "batches", file);
 
   run(
     "scripts/import-questions.mjs",

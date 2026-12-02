@@ -35,7 +35,10 @@ RUN APP_ENV=local \
     npm run build
 
 # Полный образ для миграций и контентных команд (не для постоянной работы).
-FROM build AS tools
+# Собран из `deps`, а не из `build`: Prisma CLI нужен только schema/migrations,
+# а скрипты контента работают с `pg` и TS-модулями напрямую (Node 24).
+FROM deps AS tools
+COPY . .
 CMD ["node", "--version"]
 
 FROM base AS runner
@@ -47,6 +50,9 @@ RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
 COPY --from=build /app/public ./public
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Шрифты для OG-карточек читаются из process.cwd()/assets. Обычно они уже
+# попадают в standalone через трассировку, но явная копия — дешёвая страховка.
+COPY --from=build --chown=nextjs:nodejs /app/assets ./assets
 
 # Страховка для Prisma 7: рантайм-файлы клиента должны быть рядом с server.js,
 # даже если трассировщик Next.js не включил их в standalone.

@@ -42,7 +42,10 @@ function printUsage() {
   --mailpit <url>      API Mailpit, по умолчанию http://127.0.0.1:8025
   --mail-log <path>    читать письма из файла (локальный MAIL_TRANSPORT=log)
   --topic <slug>       тема для тренировки, по умолчанию geography
-  --help               эта справка`);
+  --help               эта справка
+
+Переменные окружения-запасные варианты: SMOKE_URL, SMOKE_BASIC
+(пароль не остаётся в истории команд и в списке процессов).`);
 }
 
 if (hasFlag("--help") || hasFlag("-h")) {
@@ -57,19 +60,27 @@ if (!baseUrl) {
   process.exit(1);
 }
 
+if (argv.includes("--basic") && argValue("--basic") === null) {
+  console.error("Параметр --basic требует значение вида логин:пароль");
+  process.exit(1);
+}
+
 const base = new URL(baseUrl);
 const mailpitUrl = argValue("--mailpit") ?? process.env.MAILPIT_URL ?? "http://127.0.0.1:8025";
 const mailLogPath = argValue("--mail-log");
 const topicSlug = argValue("--topic") ?? "geography";
 
-const basicAuth = argValue("--basic")
-  ? `Basic ${Buffer.from(argValue("--basic"), "utf8").toString("base64")}`
+const basicCredentials = argValue("--basic") ?? process.env.SMOKE_BASIC;
+const basicAuth = basicCredentials
+  ? `Basic ${Buffer.from(basicCredentials, "utf8").toString("base64")}`
   : null;
 
 const email = `smoke-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+const emailLabel = email.replace(/^[^@]+/, "smoke-***");
 const password = "Smoke-Test-2026!";
 
-let cookie = "";
+/** Cookie-jar по имени: сервер может выставить несколько cookie за сессию. */
+const cookies = new Map();
 let stepNumber = 0;
 
 function step(title) {
@@ -86,15 +97,25 @@ function die(message) {
   process.exit(1);
 }
 
-/** Сохраняет cookie из Set-Cookie: нужен только `name=value`. */
+/** Сохраняет cookie из Set-Cookie, разбирая пары «имя=значение». */
 function rememberCookies(setCookies) {
-  const pairs = setCookies
-    .map((value) => value.split(";")[0]?.trim())
-    .filter((value) => value && !value.endsWith("="));
+  for (const header of setCookies) {
+    const pair = header.split(";")[0]?.trim();
+    if (!pair) continue;
 
-  if (pairs.length > 0) {
-    cookie = pairs.join("; ");
+    const separator = pair.indexOf("=");
+    if (separator <= 0) continue;
+
+    const name = pair.slice(0, separator).trim();
+    const value = pair.slice(separator + 1).trim();
+    // Пустое значение — сервер удаляет cookie.
+    if (value) cookies.set(name, value);
+    else cookies.delete(name);
   }
+}
+
+function cookieHeader() {
+  return [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
 }
 
 async function call(pathname, init = {}) {
@@ -103,6 +124,7 @@ async function call(pathname, init = {}) {
   // Сервер проверяет Origin у мутаций (CSRF), поэтому шлём свой же origin.
   headers.set("Origin", base.origin);
   if (init.body) headers.set("Content-Type", "application/json");
+  const cookie = cookieHeader();
   if (cookie) headers.set("Cookie", cookie);
 
   const response = await fetch(new URL(pathname, base), {
@@ -210,7 +232,16 @@ async function main() {
   }
   pass("/ и /tests — 200");
 
-  step(`Регистрация ${email}`);
+  step("OG-карточка отдаёт PNG (шрифты в образе)");
+  const ogResponse = await call("/opengraph-image");
+  if (ogResponse.status !== 200) die(`/opengraph-image вернул ${ogResponse.status}`);
+  const ogType = ogResponse.headers.get("content-type") ?? "";
+  if (!ogType.startsWith("image/png")) die(`/opengraph-image отдал ${ogType || "без типа"}`);
+  const ogBytes = (await ogResponse.arrayBuffer()).byteLength;
+  if (ogBytes < 1000) die(`/opengraph-image вернул ${ogBytes} байт — похоже на ошибку`);
+  pass(`image/png, ${ogBytes} байт`);
+
+  step("Регистрация тестового пользователя");
   const registerResponse = await call("/api/v1/auth/register", {
     method: "POST",
     body: JSON.stringify({
@@ -235,7 +266,7 @@ async function main() {
   if (!token) {
     die(
       mailLogPath
-        ? `В ${mailLogPath} нет письма для ${email}`
+        ? `В ${mailLogPath} нет письма для ${emailLabel}`
         : `Письмо не появилось в Mailpit (${mailpitUrl}). Проверьте SMTP-связку app → mailpit.`,
     );
   }
@@ -261,7 +292,7 @@ async function main() {
     const body = await readJson(loginResponse);
     die(`Вход вернул ${loginResponse.status}: ${JSON.stringify(body.error ?? body)}`);
   }
-  if (!cookie) die("Вход не выдал cookie сессии");
+  if (cookies.size === 0) die("Вход не выдал cookie сессии");
   pass("сессия получена");
 
   step(`Тема «${topicSlug}» в каталоге`);

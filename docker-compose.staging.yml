@@ -18,9 +18,9 @@ name: tests-quizzes-staging
 
 x-app-environment: &app-environment
   APP_ENV: production
-  APP_URL: https://${STAGING_DOMAIN}
-  DATABASE_URL: postgresql://quiz:${POSTGRES_PASSWORD}@db:5432/quiz?schema=public
-  AUTH_SECRET: ${AUTH_SECRET}
+  APP_URL: https://${STAGING_DOMAIN:?Задайте STAGING_DOMAIN в .env.staging}
+  DATABASE_URL: postgresql://quiz:${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env.staging}@db:5432/quiz?schema=public
+  AUTH_SECRET: ${AUTH_SECRET:?Задайте AUTH_SECRET в .env.staging}
   # Приложение стоит за Caddy: без флага rate-limit увидит IP контейнера.
   TRUST_PROXY: "true"
   # Реальная отправка не нужна: письма складываются в Mailpit.
@@ -29,10 +29,14 @@ x-app-environment: &app-environment
   SMTP_PORT: "1025"
   SMTP_SECURE: "false"
   MAIL_FROM: "Тесты и квизы <no-reply@${STAGING_DOMAIN}>"
+  # Несколько тестировщиков QA-04 могут выходить из одной сети: лимит
+  # регистраций с одного IP при необходимости поднимается в .env.staging.
+  AUTH_RL_REGISTER_PER_IP_H: ${AUTH_RL_REGISTER_PER_IP_H:-5}
 
 services:
   db:
-    image: postgres:16-alpine
+    # Тег зафиксирован: staging не должен неожиданно обновиться.
+    image: postgres:16.16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: quiz
@@ -49,13 +53,19 @@ services:
       - internal
 
   mailpit:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:v1.34.1
     restart: unless-stopped
     environment:
       MP_MAX_MESSAGES: "500"
     ports:
       # Веб-ящик только с самого сервера: письма содержат токены.
       - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/usr/bin/wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8025/livez"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     networks:
       - internal
 
@@ -82,7 +92,7 @@ services:
       db:
         condition: service_healthy
       mailpit:
-        condition: service_started
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
     healthcheck:
@@ -114,13 +124,13 @@ services:
       - internal
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     environment:
-      STAGING_DOMAIN: ${STAGING_DOMAIN}
-      ACME_EMAIL: ${ACME_EMAIL}
-      STAGING_AUTH_USER: ${STAGING_AUTH_USER}
-      STAGING_AUTH_HASH: ${STAGING_AUTH_HASH}
+      STAGING_DOMAIN: ${STAGING_DOMAIN:?Задайте STAGING_DOMAIN в .env.staging}
+      ACME_EMAIL: ${ACME_EMAIL:?Задайте ACME_EMAIL в .env.staging}
+      STAGING_AUTH_USER: ${STAGING_AUTH_USER:?Задайте STAGING_AUTH_USER в .env.staging}
+      STAGING_AUTH_HASH: ${STAGING_AUTH_HASH:?Задайте STAGING_AUTH_HASH в .env.staging}
     ports:
       - "80:80"
       - "443:443"

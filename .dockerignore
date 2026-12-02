@@ -3,7 +3,11 @@
 .github
 .next
 node_modules
+lib/generated
+prisma/generated
 logs
+tests
+playwright.config.ts
 test-results
 playwright-report
 coverage

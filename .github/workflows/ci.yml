@@ -45,6 +45,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Стенд собирается из того же compose-файла, что и на сервере:
+      # проверяем интерполяцию и синтаксис до сборки образа.
+      - name: Validate staging compose
+        run: docker compose --env-file .env.staging.example -f docker-compose.staging.yml config > /dev/null
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:

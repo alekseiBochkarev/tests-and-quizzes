@@ -2,7 +2,7 @@
 
 > **ID:** `OPS-01`
 >
-> **Статус:** реализовано 02.12.2026.
+> **Статус:** реализовано 02.12.2026; ждёт первого развёртывания на сервере.
 >
 > **Задача плана:** [`docs/tasks/03-development-plan.md`](../tasks/03-development-plan.md) §4.A.
 
@@ -25,7 +25,7 @@ Staging — это отдельный стенд с настоящим HTTPS, р
 | `docker-compose.staging.yml` | `db`, `mailpit`, `migrate`, `app`, `caddy`, `content` |
 | `docker/Caddyfile` | HTTPS, basic auth, `noindex`, отдельный открытый `/api/health` |
 | `.env.staging.example` | Шаблон окружения стенда |
-| `scripts/bootstrap-content.mjs` | Идемпотентное наполнение: сид → импорт девяти партий → сборка выпусков |
+| `scripts/bootstrap-content.mjs` | Идемпотентное наполнение: сид → импорт восьми партий (+ «Гарри Поттер» по флагу) → сборка выпусков |
 | `scripts/smoke-staging.mjs` | Сквозная проверка стенда по HTTP |
 
 Схема:
@@ -45,12 +45,17 @@ Staging — это отдельный стенд с настоящим HTTPS, р
 
 ## 2. Критерии приёмки
 
-- [x] приложение открывается по staging-URL;
-- [x] миграции применяются автоматически (`migrate` до старта `app`);
-- [x] `/api/health` возвращает `200` и `db: up`;
-- [x] есть smoke-сценарий: регистрация → подтверждение → тренировка → результат;
-- [x] секреты не лежат в репозитории (`.env.staging` в `.gitignore`);
-- [x] документация запуска и отката — этот файл.
+Отмечаются после первого развёртывания на сервере и зелёного smoke:
+
+- [ ] приложение открывается по staging-URL;
+- [ ] миграции применяются автоматически (`migrate` до старта `app`);
+- [ ] `/api/health` возвращает `200` и `db: up`;
+- [ ] есть smoke-сценарий: регистрация → подтверждение → тренировка → результат;
+- [ ] секреты не лежат в репозитории (`.env.staging` в `.gitignore`);
+- [ ] документация запуска и отката — этот файл.
+
+Сейчас в репозитории готовы конфигурация и сценарии; сам стенд ещё не поднят,
+поэтому пункты выше не отмечены.
 
 ---
 
@@ -90,21 +95,28 @@ cp .env.staging.example .env.staging
 | `STAGING_DOMAIN` | Домен стенда, например `stage.example.ru` |
 | `ACME_EMAIL` | Почта администратора для Let's Encrypt |
 | `STAGING_AUTH_USER` | Логин для входа на стенд, например `preview` |
-| `STAGING_AUTH_HASH` | `docker run --rm caddy:2-alpine caddy hash-password --plaintext 'пароль'`, **каждый `$` удвоить** (см. ниже) |
+| `STAGING_AUTH_HASH` | `docker run --rm caddy:2.11.9-alpine caddy hash-password --plaintext 'пароль'`; значение — в одинарных кавычках, `$` **не** удваивать (см. ниже) |
 | `POSTGRES_PASSWORD` | `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"` |
 | `AUTH_SECRET` | `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 
 Правила:
 
 - `.env.staging` не коммитится и не попадает в образ;
-- хеш basic auth — именно хеш, не пароль; значение берите в кавычки;
-- **в env-файле `$` удваивается**: Docker Compose подставляет переменные после
-  `$`, поэтому `$2a$14$R9h...` записывается как `$$2a$$14$$R9h...`;
-  проверка — `... exec caddy printenv STAGING_AUTH_HASH` должен показать
-  одиночные `$`;
+- хеш basic auth — именно хеш, не пароль; значение целиком берите в
+  **одинарные** кавычки: `STAGING_AUTH_HASH='$2a$14$R9h...'`;
+- **`$` в хеше не удваивается.** Docker Compose подставляет переменные после
+  `$` только в значениях без кавычек и в двойных кавычках, а значение в
+  одинарных кавычках берёт буквально. Если написать `$$2a$$14$$...`,
+  Caddy получит ровно `$$2a$$14$$...` и не пустит на стенд;
+- проверка — `... exec caddy printenv STAGING_AUTH_HASH` (или
+  `... run --rm --no-deps --entrypoint printenv caddy STAGING_AUTH_HASH`)
+  должен показать одиночные `$`. Вывод `docker compose config` для этого
+  не подходит: compose экранирует `$` как `$$` при печати;
 - `POSTGRES_PASSWORD` — только hex: он подставляется в `DATABASE_URL`;
 - `AUTH_SECRET` держите постоянным: его смена закрывает сессии и обнуляет
-  выданные ссылки на результаты.
+  выданные ссылки на результаты;
+- если несколько тестировщиков QA-04 работают из одной сети, поднимите
+  `AUTH_RL_REGISTER_PER_IP_H` (по умолчанию 5 регистраций в час на IP).
 
 Проверить, что compose видит переменные и не ругается:
 
@@ -126,7 +138,7 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml up -d db ma
 # 3. Применить миграции (одноразовый контейнер)
 docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm migrate
 
-# 4. Загрузить контент: сид → девять партий → реальные выпуски
+# 4. Загрузить контент: сид → восемь партий → реальные выпуски
 docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm content
 
 # 5. Поднять приложение и прокси
@@ -157,28 +169,48 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml ps
 
 ## 6. Smoke-проверка
 
-С сервера (Mailpit доступен на localhost):
+Node на сервере не нужен: смоук запускается из образа `tools` внутри
+compose-сети, где Mailpit доступен по имени сервиса.
 
 ```bash
-node scripts/smoke-staging.mjs \
+docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm --no-deps \
+  --entrypoint node content scripts/smoke-staging.mjs \
   --url https://stage.example.ru \
   --basic preview:пароль \
-  --mailpit http://127.0.0.1:8025
+  --mailpit http://mailpit:8025
+```
+
+Пароль можно не писать в командной строке (она остаётся в истории и видна в
+`ps`), а передать переменной `SMOKE_BASIC`:
+
+```bash
+SMOKE_BASIC='preview:пароль' docker compose ... run --rm --no-deps \
+  --entrypoint node content scripts/smoke-staging.mjs --url https://stage.example.ru
+```
+
+Альтернатива — запустить с рабочей машины, открыв Mailpit по SSH-туннелю:
+
+```bash
+ssh -L 8025:127.0.0.1:8025 <сервер>
+node scripts/smoke-staging.mjs --url https://stage.example.ru \
+  --basic preview:пароль --mailpit http://127.0.0.1:8025
 ```
 
 Что проверяется:
 
 1. `/api/health` — 200 и `db: up`;
 2. `/` и `/tests` открываются;
-3. регистрация нового пользователя → 202;
-4. письмо с токеном реально дошло до Mailpit;
-5. подтверждение почты → 200;
-6. вход выдал сессию;
-7. тема отдаёт не меньше 10 вопросов;
-8. старт тренировки на 10 вопросов;
-9. **до ответа** нет `isCorrect`, `correctOptionId` и `explanation`;
-10. каждый ответ проверяется сервером, счёт на сервере совпадает с ответами;
-11. страница `/attempts/<id>/result` открывается.
+3. `/opengraph-image` отдаёт `200` и `image/png` (шрифты попали в образ);
+4. регистрация нового пользователя → 202;
+5. письмо с токеном реально дошло до Mailpit;
+6. подтверждение почты → 200;
+7. вход выдал сессию;
+8. тема отдаёт не меньше 10 вопросов;
+9. старт тренировки на 10 вопросов;
+10. **до ответа** нет `isCorrect`, `correctOptionId` и `explanation`;
+11. каждый ответ проверяется сервером, счёт на сервере совпадает с ответами;
+12. завершение тренировки сохраняет результат;
+13. страница `/attempts/<id>/result` открывается.
 
 Локально без Mailpit (при `MAIL_TRANSPORT=log`):
 
@@ -186,8 +218,9 @@ node scripts/smoke-staging.mjs \
 node scripts/smoke-staging.mjs --url http://localhost:3000 --mail-log logs/dev-mail.log
 ```
 
-Регистрация ограничена rate-limit (5 в час на IP). Если smoke упёрся в 429 —
-это не дефект стенда: подождите или запускайте с другого адреса.
+Регистрация ограничена rate-limit (по умолчанию 5 в час на IP). Если smoke
+упёрся в 429 — это не дефект стенда: подождите, поднимите
+`AUTH_RL_REGISTER_PER_IP_H` или запускайте с другого адреса.
 
 ---
 
@@ -198,9 +231,13 @@ cd /srv/tests-and-quizzes
 git pull
 docker compose --env-file .env.staging -f docker-compose.staging.yml build app
 docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm migrate
-docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app
+docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app caddy
 docker image prune -f
 ```
+
+`caddy` пересоздаётся вместе с `app`, потому что Caddyfile подключён томом:
+без перезапуска (или `... exec caddy caddy reload --config /etc/caddy/Caddyfile`)
+изменения в нём не применятся.
 
 Если менялся контент в `content/batches`:
 
@@ -270,9 +307,9 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app
 | Сертификат не выпускается | DNS ещё не указывает на сервер, закрыт 80/tcp | `nslookup`, `ufw status`, `... logs caddy` |
 | `502` от Caddy | `app` не прошёл healthcheck | `... ps`, `... logs app`, проверить `AUTH_SECRET` и `DATABASE_URL` |
 | `/api/health` → 503 | база не готова или неверный пароль | `... ps db`, `... logs db` |
-| Приложение падает на старте | невалидное окружение | в логах `Некорректные переменные окружения` — сверить с `.env.example` |
+| Приложение падает на старте | невалидное окружение | в логах `Некорректные переменные окружения` — сверить с `.env.staging.example` |
 | Письмо не приходит | `MAIL_TRANSPORT` не `smtp` или `SMTP_HOST` не `mailpit` | `... exec app printenv MAIL_TRANSPORT SMTP_HOST`, `... logs mailpit` |
-| Basic auth не пускает даже с верным паролем | в `.env.staging` не удвоены `$` в хеше, и Compose обрезал значение | заменить `$` на `$$`, `... up -d caddy`, проверить `... exec caddy printenv STAGING_AUTH_HASH` |
+| Basic auth не пускает даже с верным паролем | хеш не в одинарных кавычках: Compose подставил переменную после `$` и испортил хеш | заключить хеш в одинарные кавычки, `$` не удваивать, `... up -d caddy`, проверить `... exec caddy printenv STAGING_AUTH_HASH` |
 | Smoke: 429 на регистрации | rate-limit 5/час на IP | подождать или сменить IP |
 | `content` падает на импорте | ошибка валидации партии | лог показывает файл и номер вопроса; исправить партию и повторить |
 | Пустой каталог | не запускали `content` | `... run --rm content` |
@@ -285,7 +322,10 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app
 `docker-compose.staging.yml`, `docker/Caddyfile`, `.env.staging.example`,
 `scripts/bootstrap-content.mjs`, `scripts/smoke-staging.mjs`, этот документ.
 Изменены: `next.config.ts` (`output: "standalone"`), `.gitignore`
-(`.env.staging`).
+(`.env.staging`, `!.env.staging.example`), `package.json`
+(`content:bootstrap`, `smoke:staging`), `README.md`,
+`docs/tasks/03-development-plan.md`, `.github/workflows/ci.yml`
+(проверка `docker compose config`).
 
 Откат кода: удалить перечисленные файлы и убрать `output: "standalone"`.
 Схема БД задачей не менялась, миграций нет.
