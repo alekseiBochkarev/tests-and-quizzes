@@ -20,6 +20,10 @@ export const authConfig = {
   legalTermsVersion: env.LEGAL_TERMS_VERSION,
   legalPrivacyVersion: env.LEGAL_PRIVACY_VERSION,
   legalCookiesVersion: env.LEGAL_COOKIES_VERSION,
+  guest: {
+    attemptsPer24h: env.GUEST_ATTEMPTS_PER_24H,
+    cookieTtlDays: env.GUEST_COOKIE_TTL_DAYS,
+  },
   mail: {
     transport: env.MAIL_TRANSPORT,
     from: env.MAIL_FROM,
@@ -42,5 +46,6 @@ export const authConfig = {
     forgotPerIpH: env.AUTH_RL_FORGOT_PER_IP_H,
     resetPerIpH: env.AUTH_RL_RESET_PER_IP_H,
     changePasswordPerUserH: env.AUTH_RL_CHANGE_PASSWORD_PER_USER_H,
+    guestCreatePerIpH: env.AUTH_RL_GUEST_CREATE_PER_IP_H,
   },
 } as const;

@@ -7,12 +7,14 @@ import {
 } from "@/lib/auth/api";
 import { authConfig } from "@/lib/auth/authConfig";
 import { setSession } from "@/lib/auth/cookieStore";
+import { clearGuestCookie, readGuestId } from "@/lib/auth/guestCookie";
 import { normalizeEmail } from "@/lib/auth/identity";
 import { nextFailedLoginState } from "@/lib/auth/loginState";
 import { DUMMY_HASH, verifyPassword } from "@/lib/auth/password";
 import { checkLoginRateLimit, clientIp } from "@/lib/auth/rateLimit";
 import { formatValidationError, loginSchema } from "@/lib/auth/schemas";
 import { prisma } from "@/lib/db";
+import { mergeGuestProgress } from "@/lib/guest/merge";
 import { fail, ok } from "@/lib/http/json";
 import { getRequestId } from "@/lib/http/requestId";
 
@@ -149,6 +151,14 @@ export async function POST(request: Request) {
       where: { userId: user.id, provider: "EMAIL" },
       data: { lastUsedAt: new Date() },
     });
+
+    // GST-02: прогресс гостя переносится до выдачи сессии. Если merge упадёт,
+    // транзакция откатится и вход не состоится — частичного переноса нет.
+    const guestId = await readGuestId();
+    if (guestId) {
+      await mergeGuestProgress(guestId, updated.id);
+      await clearGuestCookie();
+    }
 
     await setSession(updated.id, updated.sessionEpoch);
 

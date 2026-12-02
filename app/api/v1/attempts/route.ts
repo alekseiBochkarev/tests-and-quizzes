@@ -1,12 +1,8 @@
-import {
-  rateLimited,
-  readJsonBody,
-  rejectCrossOrigin,
-} from "@/lib/auth/api";
-import { getCurrentUser } from "@/lib/auth/currentUser";
+import { rateLimited, readJsonBody, rejectCrossOrigin } from "@/lib/auth/api";
 import { checkAttemptStartRateLimit } from "@/lib/auth/rateLimit";
-import { attemptErrorResponse, unauthorizedResponse } from "@/lib/attempts/http";
+import { attemptErrorResponse } from "@/lib/attempts/http";
 import { ATTEMPT_COUNTS, createAttempt } from "@/lib/attempts/service";
+import { assertGuestAttemptAllowed, resolveAttemptUser } from "@/lib/guest/service";
 import { ok, fail } from "@/lib/http/json";
 import { getRequestId } from "@/lib/http/requestId";
 import { z } from "zod";
@@ -29,18 +25,16 @@ const createAttemptSchema = z.object({
   mode: z.enum(["TRAINING", "REVIEW"]).default("TRAINING"),
 });
 
-/** POST /api/v1/attempts — начать тренировку по теме, разделу, выпуску или повторение. */
+/**
+ * POST /api/v1/attempts — начать тренировку по теме, разделу, выпуску или
+ * повторение. Без сессии создаётся гость (GST-01) и проверяется лимит
+ * `GUEST_ATTEMPTS_PER_24H`; прогресс гостя затем переносится при входе.
+ */
 export async function POST(request: Request) {
   const requestId = getRequestId(request);
 
   const originError = rejectCrossOrigin(request, requestId);
   if (originError) return originError;
-
-  const user = await getCurrentUser();
-  if (!user) return unauthorizedResponse(requestId);
-
-  const rateLimit = checkAttemptStartRateLimit(user.id);
-  if (rateLimit.limited) return rateLimited(requestId, rateLimit.retryAfterSeconds);
 
   const bodyResult = await readJsonBody(request, requestId);
   if (!bodyResult.ok) return bodyResult.response;
@@ -53,7 +47,17 @@ export async function POST(request: Request) {
     });
   }
 
+  const resolution = await resolveAttemptUser(request);
+  if (resolution.status === "rate_limited") {
+    return rateLimited(requestId, resolution.retryAfterSeconds);
+  }
+
+  const user = resolution.user;
+  const rateLimit = checkAttemptStartRateLimit(user.id);
+  if (rateLimit.limited) return rateLimited(requestId, rateLimit.retryAfterSeconds);
+
   try {
+    await assertGuestAttemptAllowed(user);
     const result = await createAttempt(user.id, parsed.data);
     return ok(result, { requestId, status: 201 });
   } catch (error) {

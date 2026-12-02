@@ -14,29 +14,28 @@ const COUNT_OPTIONS = [10, 15, 20, 30] as const;
 type Count = (typeof COUNT_OPTIONS)[number];
 
 type ApiErrorBody = {
-  error?: { message?: string };
+  error?: { code?: string; message?: string };
 };
 
 /**
  * Начало тренировки: выбор количества вопросов и запуск.
  *
- * Гость видит выбор, но при запуске уходит на вход — прогресс без аккаунта
- * сохранить нельзя. 30 вопросов помечены как длинная тренировка: это осознанный
- * выбор, а не вариант по умолчанию.
+ * Запуск доступен без входа: при первом запросе сервер создаёт гостя (GST-01).
+ * Гость может начать ограниченное число тестов, после чего видит мягкое
+ * предложение сохранить результаты. 30 вопросов помечены как длинная
+ * тренировка: это осознанный выбор, а не вариант по умолчанию.
  */
 export function StartTraining({
   topicId,
   categoryId,
   maxQuestions,
-  isAuthenticated,
-  loginNext,
+  isRegistered,
   reviewCount = 0,
 }: {
   topicId?: string;
   categoryId?: string;
   maxQuestions: number;
-  isAuthenticated: boolean;
-  loginNext: string;
+  isRegistered: boolean;
   reviewCount?: number;
 }) {
   const router = useRouter();
@@ -44,19 +43,16 @@ export function StartTraining({
   const [starting, setStarting] = useState(false);
   const [reviewStarting, setReviewStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [limitReached, setLimitReached] = useState(false);
 
   const availableCounts = COUNT_OPTIONS.filter((option) => option <= maxQuestions);
   const plannedCount = Math.min(count, maxQuestions);
 
   async function start(mode: "TRAINING" | "REVIEW") {
-    if (!isAuthenticated) {
-      router.push(`/login?next=${encodeURIComponent(loginNext)}`);
-      return;
-    }
-
     if (mode === "TRAINING") setStarting(true);
     else setReviewStarting(true);
     setError(null);
+    setLimitReached(false);
 
     try {
       const response = await fetch("/api/v1/attempts", {
@@ -72,6 +68,7 @@ export function StartTraining({
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as ApiErrorBody | null;
+        if (payload?.error?.code === "guest_limit") setLimitReached(true);
         throw new Error(payload?.error?.message ?? "Не удалось начать тренировку.");
       }
 
@@ -134,14 +131,23 @@ export function StartTraining({
         </fieldset>
       ) : null}
 
-      {!isAuthenticated ? (
-        <Alert variant="neutral" title="Нужен аккаунт">
-          Каталог открыт всем, а тренировки сохраняются в аккаунте. Войдите или зарегистрируйтесь —
-          это бесплатно.
+      {!isRegistered ? (
+        <Alert variant="neutral" title="Можно без регистрации">
+          Пройдите тест как гость. Результаты сохранятся на этом устройстве; аккаунт нужен, чтобы не
+          потерять их и вернуться с другого устройства.
         </Alert>
       ) : null}
 
-      {error ? (
+      {limitReached ? (
+        <Alert variant="neutral" title="Пора сохранить результаты">
+          <p>{error}</p>
+          <div className="mt-3">
+            <Button href="/register" variant="secondary">
+              Сохранить результаты
+            </Button>
+          </div>
+        </Alert>
+      ) : error ? (
         <Alert variant="error" title="Не получилось начать">
           {error}
         </Alert>
@@ -153,14 +159,10 @@ export function StartTraining({
           onClick={() => void start("TRAINING")}
           disabled={starting || reviewStarting}
         >
-          {starting
-            ? "Начинаем…"
-            : isAuthenticated
-              ? `Начать: ${plannedCount} ${questionWord(plannedCount)}`
-              : "Войти и начать"}
+          {starting ? "Начинаем…" : `Начать: ${plannedCount} ${questionWord(plannedCount)}`}
         </Button>
 
-        {isAuthenticated && reviewCount > 0 ? (
+        {reviewCount > 0 ? (
           <Button
             type="button"
             variant="secondary"
@@ -172,7 +174,7 @@ export function StartTraining({
         ) : null}
       </div>
 
-      {isAuthenticated && reviewCount > 0 ? (
+      {reviewCount > 0 ? (
         <p className="text-base text-muted">
           Повторение включает вопросы, где были ошибки, и те, что пора освежить.
         </p>

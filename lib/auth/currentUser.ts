@@ -1,3 +1,4 @@
+import { readGuestId } from "@/lib/auth/guestCookie";
 import { readSession } from "@/lib/auth/cookieStore";
 import { prisma } from "@/lib/db";
 import type { UserRole } from "@/lib/generated/prisma/enums";
@@ -9,6 +10,10 @@ import type { UserRole } from "@/lib/generated/prisma/enums";
  * После смены пароля, сброса или «выйти на всех устройствах» epoch растёт,
  * и все ранее выданные cookie перестают действовать.
  *
+ * Если сессии нет, но есть подписанная cookie гостя (GST-01), возвращается
+ * гостевой пользователь с `isGuest=true`. Гость создаётся только в обработчиках
+ * запросов, поэтому чтение здесь ничего не пишет в БД и cookie.
+ *
  * Ошибки БД наружу не пробрасываются: для шапки и страниц «гость» —
  * безопасное состояние. API-роуты, которым нужен явный 503, проверяют
  * сессию сами через readSession + prisma.
@@ -19,41 +24,67 @@ export type CurrentUser = {
   name: string | null;
   role: UserRole;
   emailVerified: boolean;
+  isGuest: boolean;
   timezone: string;
   sessionEpoch: number;
 };
 
+export type UserRowForCurrent = {
+  id: string;
+  email: string;
+  name: string | null;
+  role: UserRole;
+  emailVerifiedAt: Date | null;
+  isGuest: boolean;
+  timezone: string;
+  sessionEpoch: number;
+};
+
+export function toCurrentUser(user: UserRowForCurrent): CurrentUser {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    emailVerified: user.emailVerifiedAt !== null,
+    isGuest: user.isGuest,
+    timezone: user.timezone,
+    sessionEpoch: user.sessionEpoch,
+  };
+}
+
+const userSelect = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  emailVerifiedAt: true,
+  isGuest: true,
+  timezone: true,
+  sessionEpoch: true,
+  deletedAt: true,
+} as const;
+
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   const session = await readSession();
-  if (!session) return null;
 
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: session.userId },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        emailVerifiedAt: true,
-        timezone: true,
-        sessionEpoch: true,
-        deletedAt: true,
-      },
-    });
+    if (session) {
+      const user = await prisma.user.findUnique({
+        where: { id: session.userId },
+        select: userSelect,
+      });
+      if (!user || user.deletedAt !== null) return null;
+      if (user.sessionEpoch !== session.epoch) return null;
+      return toCurrentUser(user);
+    }
 
-    if (!user || user.deletedAt !== null) return null;
-    if (user.sessionEpoch !== session.epoch) return null;
+    const guestId = await readGuestId();
+    if (!guestId) return null;
 
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      emailVerified: user.emailVerifiedAt !== null,
-      timezone: user.timezone,
-      sessionEpoch: user.sessionEpoch,
-    };
+    const guest = await prisma.user.findUnique({ where: { id: guestId }, select: userSelect });
+    if (!guest || guest.deletedAt !== null || !guest.isGuest) return null;
+    return toCurrentUser(guest);
   } catch {
     return null;
   }

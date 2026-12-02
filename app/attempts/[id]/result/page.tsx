@@ -7,13 +7,13 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { attemptKindLabel, attemptTitle } from "@/lib/attempts/display";
+import { countCompletedAttempts, getAttemptResult } from "@/lib/attempts/service";
 import { getCurrentUser } from "@/lib/auth/currentUser";
-import { getAttemptResult } from "@/lib/attempts/service";
 import { DAILY_BONUS_XP } from "@/lib/daily/rules";
 import { env } from "@/lib/env";
 import { shareMessage } from "@/lib/share/text";
 import { createShareToken, shareUrl } from "@/lib/share/token";
-import { questionWord } from "@/lib/ui/text";
+import { attemptWord, questionWord } from "@/lib/ui/text";
 import { resolveTopicTheme } from "@/lib/ui/topicThemes";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +41,8 @@ export default async function AttemptResultPage({ params }: PageProps) {
     redirect(`/attempts/${id}`);
   }
 
+  const completedCount = user.isGuest ? await countCompletedAttempts(user.id) : 0;
+
   const isDaily = result.mode === "DAILY";
   const title = attemptTitle(result);
   const label = attemptKindLabel(result);
@@ -56,11 +58,12 @@ export default async function AttemptResultPage({ params }: PageProps) {
       ? "Тест дня завершён"
       : "Тренировка завершена";
 
-  // Ссылку выдаём только для завершённой тренировки: прерванная попытка
-  // не даёт результата, которым стоит делиться.
-  const share = abandoned
-    ? null
-    : {
+  // Ссылку выдаём только для завершённой тренировки и только аккаунту:
+  // гость не участвует в публичных механиках (GST-01).
+  const share =
+    abandoned || user.isGuest
+      ? null
+      : {
         url: shareUrl(result.id, createShareToken(result.id, env.AUTH_SECRET), env.APP_URL),
         title: `${title} — ${result.percent}%`,
         text: shareMessage({
@@ -122,6 +125,23 @@ export default async function AttemptResultPage({ params }: PageProps) {
           </Alert>
         ) : null}
       </Card>
+
+      {user.isGuest ? (
+        <Card className="space-y-4">
+          <h2 className="text-2xl font-bold">Сохранить результаты</h2>
+          <p className="text-base text-ink-soft">
+            {completedCount >= 2
+              ? `Вы уже завершили ${completedCount} ${attemptWord(completedCount)} как гость. Создайте аккаунт — баллы и прогресс перенесутся, и результаты будут доступны с другого устройства.`
+              : "Создайте аккаунт — этот результат, баллы и прогресс перенесутся автоматически. Или войдите, если аккаунт уже есть."}
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <Button href="/register">Сохранить результаты</Button>
+            <Button href="/login" variant="secondary">
+              Войти
+            </Button>
+          </div>
+        </Card>
+      ) : null}
 
       {share ? <ShareResult url={share.url} title={share.title} text={share.text} /> : null}
 

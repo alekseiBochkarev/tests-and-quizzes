@@ -9,38 +9,34 @@ import { Card } from "@/components/ui/Card";
 import { questionWord } from "@/lib/ui/text";
 
 type ApiErrorBody = {
-  error?: { message?: string };
+  error?: { code?: string; message?: string };
 };
 
 /**
  * Запуск готового выпуска.
  *
  * Выпуск всегда идёт целиком: количество вопросов задано набором, поэтому
- * выбора длины здесь нет. Гость уходит на вход и возвращается на эту же ссылку.
+ * выбора длины здесь нет. Без входа сервер создаёт гостя (GST-01), а при
+ * входе прогресс гостя переносится на аккаунт.
  */
 export function StartQuiz({
   quizId,
   questionCount,
-  isAuthenticated,
-  loginNext,
+  isRegistered,
 }: {
   quizId: string;
   questionCount: number;
-  isAuthenticated: boolean;
-  loginNext: string;
+  isRegistered: boolean;
 }) {
   const router = useRouter();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [limitReached, setLimitReached] = useState(false);
 
   async function start() {
-    if (!isAuthenticated) {
-      router.push(`/login?next=${encodeURIComponent(loginNext)}`);
-      return;
-    }
-
     setStarting(true);
     setError(null);
+    setLimitReached(false);
 
     try {
       const response = await fetch("/api/v1/attempts", {
@@ -51,6 +47,7 @@ export function StartQuiz({
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as ApiErrorBody | null;
+        if (payload?.error?.code === "guest_limit") setLimitReached(true);
         throw new Error(payload?.error?.message ?? "Не удалось начать выпуск.");
       }
 
@@ -72,25 +69,30 @@ export function StartQuiz({
         </p>
       </div>
 
-      {!isAuthenticated ? (
-        <Alert variant="neutral" title="Нужен аккаунт">
-          Ссылка на выпуск открыта всем, а результат сохраняется в аккаунте. Войдите или
-          зарегистрируйтесь — это бесплатно.
+      {!isRegistered ? (
+        <Alert variant="neutral" title="Можно без регистрации">
+          Пройдите выпуск как гость. Результат сохранится на этом устройстве; аккаунт нужен, чтобы
+          не потерять его и вернуться с другого устройства.
         </Alert>
       ) : null}
 
-      {error ? (
+      {limitReached ? (
+        <Alert variant="neutral" title="Пора сохранить результаты">
+          <p>{error}</p>
+          <div className="mt-3">
+            <Button href="/register" variant="secondary">
+              Сохранить результаты
+            </Button>
+          </div>
+        </Alert>
+      ) : error ? (
         <Alert variant="error" title="Не получилось начать">
           {error}
         </Alert>
       ) : null}
 
       <Button type="button" onClick={() => void start()} disabled={starting} fullWidth>
-        {starting
-          ? "Начинаем…"
-          : isAuthenticated
-            ? `Начать выпуск: ${questionCount} ${questionWord(questionCount)}`
-            : "Войти и начать"}
+        {starting ? "Начинаем…" : `Начать выпуск: ${questionCount} ${questionWord(questionCount)}`}
       </Button>
     </Card>
   );

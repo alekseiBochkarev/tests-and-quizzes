@@ -141,6 +141,16 @@ export function checkForgotRateLimit(
   });
 }
 
+/**
+ * Создание гостевых аккаунтов (GST-01). Один гость — это строка в БД, поэтому
+ * бакет по IP сдерживает сброс cookie и бесконечное создание новых гостей.
+ * Без доверенного прокси (`TRUST_PROXY`) IP неизвестен и лимит не действует.
+ */
+export function checkGuestCreateRateLimit(ip: string | null): RateLimitResult {
+  if (!ip) return ALLOWED;
+  return check(`guest:create:ip:${ip}`, authConfig.rateLimit.guestCreatePerIpH, HOUR_MS);
+}
+
 export function checkResetRateLimit(ip: string | null): RateLimitResult {
   if (!ip) return ALLOWED;
   return check(`reset:ip:${ip}`, authConfig.rateLimit.resetPerIpH, HOUR_MS);
@@ -208,7 +218,10 @@ export function checkAccountDeletionRateLimit(userId: string | null): RateLimitR
  * иначе возвращаем null, и IP-бакет не действует. Флаг передаётся
  * параметром, чтобы тесты не зависели от `process.env`.
  */
-export function clientIp(request: Request, trustProxy: boolean = authConfig.trustProxy): string | null {
+export function clientIp(
+  request: Request,
+  trustProxy: boolean = authConfig.trustProxy,
+): string | null {
   if (!trustProxy) return null;
 
   const forwarded = request.headers.get("x-forwarded-for");

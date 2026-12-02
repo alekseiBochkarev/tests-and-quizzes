@@ -19,12 +19,13 @@ export const metadata: Metadata = {
 
 export default async function TestsPage() {
   const user = await getCurrentUser();
+  const isGuest = user?.isGuest ?? false;
   const [catalog, interests] = await Promise.all([
     getCatalog(user?.id ?? null),
     user ? getUserInterests(user.id) : Promise.resolve(null),
   ]);
 
-  const showOnboarding = Boolean(user && interests && interests.setAt === null);
+  const showOnboarding = Boolean(user && !isGuest && interests && interests.setAt === null);
 
   return (
     <div className="space-y-8">
@@ -38,13 +39,23 @@ export default async function TestsPage() {
 
       {!user ? (
         <Alert variant="neutral" title="Можно смотреть без входа">
-          Каталог открыт всем. Чтобы начать тренировку и сохранить прогресс, понадобится аккаунт —{" "}
+          Каталог открыт всем. Тренировку можно пройти сразу, как гость, — а аккаунт нужен, чтобы
+          сохранить результаты:{" "}
           <a href="/register" className="font-semibold text-accent underline underline-offset-4">
             зарегистрируйтесь
           </a>{" "}
           или{" "}
           <a href="/login" className="font-semibold text-accent underline underline-offset-4">
             войдите
+          </a>
+          .
+        </Alert>
+      ) : isGuest ? (
+        <Alert variant="neutral" title="Вы занимаетесь как гость">
+          Результаты хранятся на этом устройстве 30 дней. Чтобы не потерять их и вернуться с другого
+          устройства,{" "}
+          <a href="/register" className="font-semibold text-accent underline underline-offset-4">
+            сохраните результаты
           </a>
           .
         </Alert>
@@ -62,7 +73,7 @@ export default async function TestsPage() {
         />
       ) : null}
 
-      {user ? (
+      {user && !isGuest ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button href="/account" variant="secondary">
             Мои результаты
@@ -80,7 +91,11 @@ export default async function TestsPage() {
       ) : (
         <div className="space-y-10">
           {catalog.map((category) => (
-            <section key={category.id} aria-labelledby={`category-${category.slug}`} className="space-y-4">
+            <section
+              key={category.id}
+              aria-labelledby={`category-${category.slug}`}
+              className="space-y-4"
+            >
               <div className="space-y-1">
                 <h2 id={`category-${category.slug}`} className="text-2xl font-bold">
                   {category.title}

@@ -8,8 +8,9 @@ import { Button, buttonClassName } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { getCurrentUser } from "@/lib/auth/currentUser";
+import { countCompletedAttempts } from "@/lib/attempts/service";
 import { MIN_SEEN_FOR_WEAK, getAccountData } from "@/lib/stats/service";
-import { dayWord, questionWord, topicLevelLabel } from "@/lib/ui/text";
+import { attemptWord, dayWord, questionWord, topicLevelLabel } from "@/lib/ui/text";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -32,6 +33,44 @@ export default async function AccountPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/account");
 
+  if (user.isGuest) {
+    const completed = await countCompletedAttempts(user.id);
+
+    return (
+      <div className="mx-auto max-w-2xl space-y-6">
+        <div className="space-y-3">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Мои результаты</h1>
+          <p className="text-lg text-ink-soft">
+            Вы занимаетесь как гость. Результаты, баллы и прогресс хранятся на этом устройстве 30
+            дней.
+          </p>
+        </div>
+
+        <Card className="space-y-4">
+          {completed > 0 ? (
+            <p className="text-lg text-ink">
+              Уже завершено: {completed} {attemptWord(completed)}.
+            </p>
+          ) : null}
+          <p className="text-base text-ink-soft">
+            Создайте аккаунт или войдите — тесты и прогресс гостя перенесутся автоматически. Почта
+            нужна только для входа, без звонков и СМС.
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <Button href="/register">Сохранить результаты</Button>
+            <Button href="/login" variant="secondary">
+              У меня уже есть аккаунт
+            </Button>
+          </div>
+        </Card>
+
+        <Button href="/tests" variant="quiet">
+          Выбрать тест
+        </Button>
+      </div>
+    );
+  }
+
   const data = await getAccountData(user.id);
   const { overview } = data;
   const numberFormat = new Intl.NumberFormat("ru-RU");
@@ -39,10 +78,7 @@ export default async function AccountPage() {
   const levelSpan = Math.max(1, overview.level.nextLevelXp - overview.level.currentLevelXp);
   const levelPercent = Math.min(
     100,
-    Math.max(
-      0,
-      ((overview.level.xp - overview.level.currentLevelXp) / levelSpan) * 100,
-    ),
+    Math.max(0, ((overview.level.xp - overview.level.currentLevelXp) / levelSpan) * 100),
   );
 
   return (
@@ -62,9 +98,7 @@ export default async function AccountPage() {
         <Card className="space-y-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <p className="text-xl font-bold">Уровень {overview.level.level}</p>
-            <p className="text-base text-ink-soft">
-              {numberFormat.format(overview.xp)} баллов
-            </p>
+            <p className="text-base text-ink-soft">{numberFormat.format(overview.xp)} баллов</p>
           </div>
           <ProgressBar
             value={levelPercent}
@@ -280,8 +314,8 @@ export default async function AccountPage() {
 
         <Card className="space-y-4">
           <p className="text-base text-ink-soft">
-            Можно скачать свои данные: профиль, согласия, историю тренировок и прогресс.
-            Файл сохраняется на ваше устройство.
+            Можно скачать свои данные: профиль, согласия, историю тренировок и прогресс. Файл
+            сохраняется на ваше устройство.
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <a

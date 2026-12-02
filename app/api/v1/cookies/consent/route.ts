@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     maxAge: COOKIE_CONSENT_MAX_AGE_DAYS * 24 * 60 * 60,
   });
 
-  if (user) {
+  if (user && !user.isGuest) {
     const userAgent = request.headers.get("user-agent")?.slice(0, 512) ?? null;
     const records = buildCookieConsentRecords({
       analytics: parsed.data.analytics,

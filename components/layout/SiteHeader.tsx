@@ -11,6 +11,7 @@ const navLinkClasses =
 
 export async function SiteHeader({ textSize }: { textSize: TextSize }) {
   const user = await getCurrentUser();
+  const isGuest = user?.isGuest ?? false;
 
   return (
     <header className="border-b border-line bg-surface">
@@ -29,7 +30,7 @@ export async function SiteHeader({ textSize }: { textSize: TextSize }) {
           <Link href="/tests" className={navLinkClasses}>
             Тесты
           </Link>
-          {user ? (
+          {user && !isGuest ? (
             <Link href="/interests" className={navLinkClasses}>
               Интересы
             </Link>
@@ -37,14 +38,14 @@ export async function SiteHeader({ textSize }: { textSize: TextSize }) {
           <Link href="/account" className={navLinkClasses}>
             Мои результаты
           </Link>
-          {user && isStaffRole(user.role) ? (
+          {user && !isGuest && isStaffRole(user.role) ? (
             <Link href="/admin" className={navLinkClasses}>
               Админка
             </Link>
           ) : null}
           <TextSizeSwitch current={textSize} />
 
-          {user ? (
+          {user && !isGuest ? (
             <form action="/api/v1/auth/logout" method="post">
               <Button type="submit" variant="secondary" className="px-4">
                 Выйти
@@ -52,10 +53,10 @@ export async function SiteHeader({ textSize }: { textSize: TextSize }) {
             </form>
           ) : (
             <Link
-              href="/login"
+              href={isGuest ? "/register" : "/login"}
               className="inline-flex min-h-12 items-center rounded-control border-2 border-accent px-4 text-lg font-semibold text-accent hover:bg-accent-soft"
             >
-              Войти
+              {isGuest ? "Сохранить результаты" : "Войти"}
             </Link>
           )}
         </nav>

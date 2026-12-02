@@ -34,7 +34,6 @@ export default async function QuizPage({ params }: PageProps) {
 
   if (!quiz) notFound();
 
-  const quizPath = `/tests/${quiz.topic.slug}/${quiz.slug}`;
   // Уровень A+: акцент, знак и короткая шапка. Ключ из базы, карта slug — фолбэк.
   const theme = resolveTopicTheme(quiz.topic.slug, quiz.topic.themeKey);
 
@@ -83,8 +82,7 @@ export default async function QuizPage({ params }: PageProps) {
         <StartQuiz
           quizId={quiz.id}
           questionCount={quiz.questionCount}
-          isAuthenticated={Boolean(user)}
-          loginNext={quizPath}
+          isRegistered={Boolean(user && !user.isGuest)}
         />
       </div>
 

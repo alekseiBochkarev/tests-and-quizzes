@@ -18,6 +18,7 @@ export const metadata: Metadata = {
 export default async function DeleteAccountPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/account/delete");
+  if (user.isGuest) redirect("/account");
 
   return (
     <article className="mx-auto max-w-2xl space-y-6">
@@ -32,19 +33,14 @@ export default async function DeleteAccountPage() {
         <ul className="list-disc space-y-2 pl-5">
           <li>Почта, имя и пароль будут удалены.</li>
           <li>Войти в этот аккаунт больше не получится.</li>
-          <li>
-            История и прогресс останутся в обезличенном виде — без вашего имени и почты.
-          </li>
+          <li>История и прогресс останутся в обезличенном виде — без вашего имени и почты.</li>
           <li>Восстановить аккаунт нельзя.</li>
         </ul>
       </Alert>
 
       <p className="text-base text-ink-soft">
         Если хотите сохранить свои данные, сначала{" "}
-        <Link
-          href="/account"
-          className="font-semibold text-accent underline underline-offset-4"
-        >
+        <Link href="/account" className="font-semibold text-accent underline underline-offset-4">
           скачайте их на странице «Мои результаты»
         </Link>
         . Там же можно вернуться назад без удаления.

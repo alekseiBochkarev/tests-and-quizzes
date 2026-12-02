@@ -185,8 +185,7 @@ export default async function TopicPage({ params }: PageProps) {
         <StartTraining
           topicId={topic.id}
           maxQuestions={topic.questionCount}
-          isAuthenticated={Boolean(user)}
-          loginNext={`/tests/${topic.slug}`}
+          isRegistered={Boolean(user && !user.isGuest)}
           reviewCount={reviewCount}
         />
       </div>

@@ -79,6 +79,12 @@ const envSchema = z
     AUTH_RL_FORGOT_PER_IP_H: positiveInt(10),
     AUTH_RL_RESET_PER_IP_H: positiveInt(5),
     AUTH_RL_CHANGE_PASSWORD_PER_USER_H: positiveInt(5),
+    AUTH_RL_GUEST_CREATE_PER_IP_H: positiveInt(10),
+
+    // Гостевой режим (GST-01): сколько тренировок можно начать без аккаунта
+    // за 24 часа и сколько живёт cookie гостя.
+    GUEST_ATTEMPTS_PER_24H: positiveInt(3),
+    GUEST_COOKIE_TTL_DAYS: positiveInt(30),
 
     LEGAL_TERMS_VERSION: z.string().min(1).default("2026-11-09-draft"),
     LEGAL_PRIVACY_VERSION: z.string().min(1).default("2026-11-09-draft"),

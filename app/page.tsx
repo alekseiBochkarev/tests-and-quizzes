@@ -34,13 +34,13 @@ const steps = [
   },
 ];
 
-function GuestHome({ accountDeleted }: { accountDeleted: boolean }) {
+function GuestHome({ accountDeleted, isGuest }: { accountDeleted: boolean; isGuest: boolean }) {
   return (
     <div className="space-y-10">
       {accountDeleted ? (
         <Alert variant="success" title="Аккаунт удалён">
-          Почта, имя и пароль удалены. История и прогресс остались обезличенными. Спасибо,
-          что были с нами.
+          Почта, имя и пароль удалены. История и прогресс остались обезличенными. Спасибо, что были
+          с нами.
         </Alert>
       ) : null}
 
@@ -60,12 +60,13 @@ function GuestHome({ accountDeleted }: { accountDeleted: boolean }) {
             Выбрать тест
           </Button>
           <Button href="/register" variant="secondary" fullWidth className="sm:w-auto">
-            Зарегистрироваться
+            {isGuest ? "Сохранить результаты" : "Зарегистрироваться"}
           </Button>
         </div>
         <p className="text-base text-muted">
-          Каталог открыт без входа. Аккаунт нужен, чтобы сохранять прогресс и возвращаться к
-          ошибкам.
+          {isGuest
+            ? "Вы занимаетесь как гость: результаты хранятся на этом устройстве 30 дней. Сохраните их в аккаунте, чтобы вернуться с другого устройства."
+            : "Каталог открыт без входа. Аккаунт нужен, чтобы сохранять прогресс и возвращаться к ошибкам."}
         </p>
       </section>
 
@@ -101,7 +102,9 @@ export default async function HomePage({
   const accountDeleted = params.account === "deleted";
 
   const user = await getCurrentUser();
-  if (!user) return <GuestHome accountDeleted={accountDeleted} />;
+  if (!user || user.isGuest) {
+    return <GuestHome accountDeleted={accountDeleted} isGuest={Boolean(user?.isGuest)} />;
+  }
 
   const data = await getHomeData(user.id);
   const { overview, continueCard, recommendations, daily } = data;
@@ -210,12 +213,11 @@ export default async function HomePage({
                   </p>
                   <h3 className="text-xl font-bold leading-snug">{topic.title}</h3>
                   <p className="text-base text-muted">
-                    {topic.categoryTitle} · {topic.questionCount} {questionWord(topic.questionCount)}
+                    {topic.categoryTitle} · {topic.questionCount}{" "}
+                    {questionWord(topic.questionCount)}
                   </p>
                   {topic.progress > 0 ? (
-                    <p className="text-base text-ink-soft">
-                      Освоено {Math.round(topic.progress)}%
-                    </p>
+                    <p className="text-base text-ink-soft">Освоено {Math.round(topic.progress)}%</p>
                   ) : null}
                 </div>
                 <Button href={`/tests/${topic.slug}`} variant="secondary" fullWidth>

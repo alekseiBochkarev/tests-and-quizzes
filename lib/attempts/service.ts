@@ -270,11 +270,7 @@ export async function createAttempt(
     const hasCategory = Boolean(input.categoryId);
 
     if (hasTopic === hasCategory) {
-      throw new AttemptError(
-        "invalid_scope",
-        400,
-        "Выберите тему или раздел для тренировки.",
-      );
+      throw new AttemptError("invalid_scope", 400, "Выберите тему или раздел для тренировки.");
     }
 
     let questionIds: string[] = [];
@@ -489,7 +485,10 @@ function storedFeedback(
   options: Array<{ id: string; isCorrect: boolean }>,
   explanation: string,
   masteryLevel: number,
-): Pick<AnswerFeedback, "isCorrect" | "correctOptionId" | "explanation" | "xpAwarded" | "masteryLevel"> {
+): Pick<
+  AnswerFeedback,
+  "isCorrect" | "correctOptionId" | "explanation" | "xpAwarded" | "masteryLevel"
+> {
   return {
     isCorrect: answer.isCorrect ?? false,
     correctOptionId: options.find((option) => option.isCorrect)?.id ?? null,
@@ -512,11 +511,7 @@ export async function answerQuestion(
     });
 
     if (!answer) {
-      throw new AttemptError(
-        "question_not_in_attempt",
-        404,
-        "Этот вопрос не входит в тренировку.",
-      );
+      throw new AttemptError("question_not_in_attempt", 404, "Этот вопрос не входит в тренировку.");
     }
 
     const question = await tx.question.findUnique({
@@ -793,7 +788,7 @@ export async function getAttemptResult(
   };
 }
 
-async function recalculateTopics(
+export async function recalculateTopics(
   tx: Prisma.TransactionClient,
   userId: string,
   topicIds: string[],
@@ -830,10 +825,7 @@ async function recalculateTopics(
   }
 }
 
-export async function finishAttempt(
-  attemptId: string,
-  userId: string,
-): Promise<AttemptResult> {
+export async function finishAttempt(attemptId: string, userId: string): Promise<AttemptResult> {
   await prisma.$transaction(async (tx) => {
     const attempt = await tx.attempt.findFirst({
       where: { id: attemptId, userId },
@@ -866,8 +858,7 @@ export async function finishAttempt(
     const now = new Date();
     const isPerfect = attempt.correctCount === attempt.questionCount;
     const completionXp =
-      xpForCompletion(isPerfect) +
-      (attempt.mode === AttemptMode.DAILY ? DAILY_BONUS_XP : 0);
+      xpForCompletion(isPerfect) + (attempt.mode === AttemptMode.DAILY ? DAILY_BONUS_XP : 0);
 
     await tx.attempt.update({
       where: { id: attempt.id },
@@ -898,9 +889,7 @@ export async function finishAttempt(
     const percent =
       attempt.questionCount > 0 ? (attempt.correctCount / attempt.questionCount) * 100 : 0;
     const bestAccuracy =
-      attempt.questionCount >= 10
-        ? Math.max(stats.bestAccuracy, percent)
-        : stats.bestAccuracy;
+      attempt.questionCount >= 10 ? Math.max(stats.bestAccuracy, percent) : stats.bestAccuracy;
     const streak = nextDailyStreak(
       {
         dailyStreak: stats.dailyStreak,
@@ -951,10 +940,7 @@ export async function finishAttempt(
   return result;
 }
 
-export async function abandonAttempt(
-  attemptId: string,
-  userId: string,
-): Promise<AttemptResult> {
+export async function abandonAttempt(attemptId: string, userId: string): Promise<AttemptResult> {
   await prisma.$transaction(async (tx) => {
     const attempt = await tx.attempt.findFirst({
       where: { id: attemptId, userId },
@@ -991,6 +977,13 @@ export async function abandonAttempt(
   return result;
 }
 
+/** Сколько завершённых тренировок у пользователя (гостевой CTA, GST-01). */
+export async function countCompletedAttempts(userId: string): Promise<number> {
+  return prisma.attempt.count({
+    where: { userId, status: AttemptStatus.COMPLETED },
+  });
+}
+
 /** Сколько вопросов пора повторить (для главной и «Моих результатов»). */
 export async function countDueQuestions(userId: string, topicId?: string): Promise<number> {
   return prisma.questionProgress.count({
@@ -1007,8 +1000,6 @@ export async function countDueQuestions(userId: string, topicId?: string): Promi
 
 export function isAttemptMode(value: unknown): value is AttemptModeType {
   return (
-    value === AttemptMode.TRAINING ||
-    value === AttemptMode.REVIEW ||
-    value === AttemptMode.DAILY
+    value === AttemptMode.TRAINING || value === AttemptMode.REVIEW || value === AttemptMode.DAILY
   );
 }

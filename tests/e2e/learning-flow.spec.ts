@@ -22,7 +22,7 @@ async function answerCurrentQuestion(page: Page): Promise<void> {
 }
 
 test.describe("Учебный контур", () => {
-  test("гость видит каталог, но для тренировки нужен вход", async ({ page }) => {
+  test("гость видит каталог и может начать тренировку без входа", async ({ page }) => {
     await page.goto("/tests");
 
     await expect(page.getByRole("heading", { name: "Тесты", exact: true })).toBeVisible();
@@ -32,8 +32,9 @@ test.describe("Учебный контур", () => {
     await page.goto(`/tests/${TOPIC_SLUG}`);
     await expect(page.getByRole("heading", { name: TOPIC_TITLE, exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "Войти и начать" }).click();
-    await expect(page).toHaveURL(/\/login\?next=%2Ftests%2Fhistory/);
+    await page.getByRole("button", { name: "Начать: 10 вопросов" }).click();
+    await expect(page).toHaveURL(/\/attempts\/[^/]+$/);
+    await expect(page.getByText("Вопрос 1 из 10")).toBeVisible();
   });
 
   test("интересы, тренировка на 10 вопросов и результат", async ({ page }) => {

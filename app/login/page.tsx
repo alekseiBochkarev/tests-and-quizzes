@@ -31,16 +31,13 @@ function errorMessage(code: string | undefined): string | null {
   }
 }
 
-export default async function LoginPage({
-  searchParams,
-}: {
-  searchParams: Promise<SearchParams>;
-}) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const next = safeNext(first(params.next));
 
   const user = await getCurrentUser();
-  if (user) redirect(next);
+  if (user && !user.isGuest) redirect(next);
+  const isGuest = user?.isGuest ?? false;
 
   const verified = first(params.verified) === "1";
   const reset = first(params.reset) === "1";
@@ -54,6 +51,13 @@ export default async function LoginPage({
           Войдите, чтобы продолжить тесты и увидеть свои результаты.
         </p>
       </div>
+
+      {isGuest ? (
+        <Alert variant="neutral" title="Результаты гостя сохранятся">
+          Войдите — тесты, баллы и прогресс, которые вы прошли без аккаунта, перенесутся сюда
+          автоматически.
+        </Alert>
+      ) : null}
 
       {verified ? (
         <Alert variant="success" title="Почта подтверждена">

@@ -9,9 +9,11 @@ import {
 } from "@/lib/auth/api";
 import { authConfig } from "@/lib/auth/authConfig";
 import { setSession } from "@/lib/auth/cookieStore";
+import { clearGuestCookie, readGuestId } from "@/lib/auth/guestCookie";
 import { formatValidationError, verifyEmailSchema } from "@/lib/auth/schemas";
 import { lookupToken, TOKEN_VERIFY } from "@/lib/auth/tokens";
 import { prisma } from "@/lib/db";
+import { mergeGuestProgress } from "@/lib/guest/merge";
 import { fail, ok } from "@/lib/http/json";
 import { getRequestId } from "@/lib/http/requestId";
 
@@ -91,31 +93,33 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
-    const consumed = await prisma.$transaction(async (tx) => {
-      // Сначала подтверждаем пользователя. Soft-deleted или уже
-      // подтверждённый аккаунт сюда не попадает — токен в этом случае
-      // не расходуем.
-      const verified = await tx.user.updateMany({
-        where: { id: lookup.userId, emailVerifiedAt: null, deletedAt: null },
-        data: { emailVerifiedAt: now },
+    const consumed = await prisma
+      .$transaction(async (tx) => {
+        // Сначала подтверждаем пользователя. Soft-deleted или уже
+        // подтверждённый аккаунт сюда не попадает — токен в этом случае
+        // не расходуем.
+        const verified = await tx.user.updateMany({
+          where: { id: lookup.userId, emailVerifiedAt: null, deletedAt: null },
+          data: { emailVerifiedAt: now },
+        });
+
+        if (verified.count !== 1) return false;
+
+        const marked = await tx.emailToken.updateMany({
+          where: { id: lookup.tokenId, usedAt: null },
+          data: { usedAt: now },
+        });
+
+        // Гонка: параллельный запрос успел использовать токен. Откатываем
+        // уже сделанное подтверждение, чтобы не оставить «полууспех».
+        if (marked.count !== 1) throw new VerifyTokenRaceError();
+
+        return true;
+      })
+      .catch((error: unknown) => {
+        if (error instanceof VerifyTokenRaceError) return false;
+        throw error;
       });
-
-      if (verified.count !== 1) return false;
-
-      const marked = await tx.emailToken.updateMany({
-        where: { id: lookup.tokenId, usedAt: null },
-        data: { usedAt: now },
-      });
-
-      // Гонка: параллельный запрос успел использовать токен. Откатываем
-      // уже сделанное подтверждение, чтобы не оставить «полууспех».
-      if (marked.count !== 1) throw new VerifyTokenRaceError();
-
-      return true;
-    }).catch((error: unknown) => {
-      if (error instanceof VerifyTokenRaceError) return false;
-      throw error;
-    });
 
     if (!consumed) {
       if (isForm) return redirectResponse("/verify-email?error=token_invalid", requestId);
@@ -129,6 +133,11 @@ export async function POST(request: Request) {
       });
 
       if (user && user.deletedAt === null) {
+        const guestId = await readGuestId();
+        if (guestId) {
+          await mergeGuestProgress(guestId, user.id);
+          await clearGuestCookie();
+        }
         await setSession(user.id, user.sessionEpoch);
         if (isForm) return redirectResponse("/account", requestId);
         return ok({ status: "verified" }, { requestId });
