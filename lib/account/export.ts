@@ -67,6 +67,7 @@ export type AccountExportQuestionProgress = {
   correctCount: number;
   wrongCount: number;
   masteryLevel: number;
+  reviewStage: number;
   lastSeenAt: Date | null;
   nextReviewAt: Date | null;
   question: { text: string; topic: { slug: string; title: string } };

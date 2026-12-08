@@ -78,6 +78,7 @@ function source(): AccountExportSource {
         correctCount: 2,
         wrongCount: 1,
         masteryLevel: 3,
+        reviewStage: 0,
         lastSeenAt: new Date("2026-02-01T12:01:00.000Z"),
         nextReviewAt: new Date("2026-02-09T12:01:00.000Z"),
         question: { text: "В каком году?", topic: { slug: "history", title: "История" } },

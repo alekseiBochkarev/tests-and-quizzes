@@ -125,7 +125,7 @@ enum InterestSource { ONBOARDING MANUAL BEHAVIOR }
 
 | Файл | Что делает |
 |---|---|
-| `lib/progress/mastery.ts` | `nextQuestionProgress(...)`: mastery 0–5, streak, attemptsWithCorrect, nextReviewAt по интервалам 1/3/7/16/35 |
+| `lib/progress/mastery.ts` | `nextQuestionProgress(...)`: mastery 0–5, streak, attemptsWithCorrect, nextReviewAt по интервалам 1/3/7/16/35, у освоенных — 35/60/90 по `reviewStage` |
 | `lib/progress/scoring.ts` | `scoreQuestion(...)` и `selectQuestions(...)`: due/weak/unseen/interest/недавно видели/детерминированный шум, round-robin по темам для раздела |
 | `lib/progress/recommendations.ts` | `scoreTopic(...)`: interest, due, progress, unseen, недавняя активность |
 | `lib/progress/stats.ts` | XP, серия, пересчёт `TopicProgress` |

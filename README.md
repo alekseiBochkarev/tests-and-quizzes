@@ -30,6 +30,7 @@
 | [`docs/tasks/14-harry-potter-content.md`](docs/tasks/14-harry-potter-content.md) | HP-01: отдельная партия «Гарри Поттер» на 60 вопросов вне CNT-02, состав, факт-чек, импорт и юридическая рамка.                                         |
 | [`docs/tasks/15-content-fact-check.md`](docs/tasks/15-content-fact-check.md)   | CNT-06: факт-чек девяти партий — объём, методика, восемь исправлений, спорные места и границы проверки.                                                   |
 | [`docs/tasks/16-guest-mode.md`](docs/tasks/16-guest-mode.md)                   | GST-01/GST-02: гостевой режим без входа, лимит 3/24 ч, cookie `quiz_guest_id`, транзакционный перенос прогресса, CTA и тесты.                            |
+| [`docs/tasks/17-review-intervals.md`](docs/tasks/17-review-intervals.md)       | LRN-03: интервалы повторения 35/60/90 у освоенных вопросов, поле `reviewStage`, сброс ошибкой, merge и миграция.                                         |
 | [`docs/ops/staging.md`](docs/ops/staging.md)                                   | OPS-01: staging-стенд на Docker Compose — HTTPS, basic auth, Mailpit, миграции, контент, smoke-проверка, обновление и откат.                              |
 | [`docs/design/theme-image-prompts.md`](docs/design/theme-image-prompts.md)     | VIS-02: промты сцен на 16 тем, негативы, чек-лист приёмки, производные, журнал замеров и подключение картинок.                                           |
 

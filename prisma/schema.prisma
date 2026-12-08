@@ -372,6 +372,8 @@ model QuestionProgress {
   correctStreak      Int       @default(0)
   attemptsWithCorrect Int      @default(0)
   masteryLevel       Int       @default(0)
+  /// Ступень повторения освоенного вопроса: 0 → 35 дней, 1 → 60, 2+ → 90 (LRN-03).
+  reviewStage        Int       @default(0)
   lastResult         Boolean?
   lastSeenAt         DateTime?
   nextReviewAt       DateTime?

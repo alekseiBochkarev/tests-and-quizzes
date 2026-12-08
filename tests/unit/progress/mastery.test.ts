@@ -5,7 +5,10 @@ import {
   isDue,
   masteryAfterCorrect,
   masteryAfterWrong,
+  MAX_REVIEW_STAGE,
+  mergeReviewStage,
   nextQuestionProgress,
+  reviewIntervalDays,
   type QuestionProgressState,
 } from "@/lib/progress/mastery";
 import { addDays } from "@/lib/progress/time";
@@ -89,6 +92,7 @@ describe("nextQuestionProgress: верные ответы", () => {
 
     const result = nextQuestionProgress(base, { isCorrect: true, now });
     expect(result.masteryAfter).toBe(5);
+    expect(result.reviewStage).toBe(0);
     expect(result.nextReviewAt).toEqual(addDays(now, 35));
   });
 
@@ -137,6 +141,88 @@ describe("nextQuestionProgress: ошибки", () => {
     expect(result.wrongCount).toBe(1);
     expect(result.nextReviewAt).toEqual(addDays(now, 1));
     expect(result.attemptsWithCorrect).toBe(2);
+  });
+});
+
+describe("интервалы освоенного вопроса (LRN-03)", () => {
+  function mastered(stage: number): QuestionProgressState {
+    return state({
+      seenCount: 4,
+      correctCount: 4,
+      correctStreak: 4,
+      attemptsWithCorrect: 4,
+      masteryLevel: 5,
+      reviewStage: stage,
+      lastSeenAt: addDays(now, -35),
+    });
+  }
+
+  it("ступень растит интервал 35 → 60 → 90 дней", () => {
+    const first = nextQuestionProgress(mastered(0), { isCorrect: true, now });
+    expect(first.reviewStage).toBe(1);
+    expect(first.nextReviewAt).toEqual(addDays(now, 60));
+
+    const second = nextQuestionProgress(mastered(1), { isCorrect: true, now });
+    expect(second.reviewStage).toBe(2);
+    expect(second.nextReviewAt).toEqual(addDays(now, 90));
+
+    const third = nextQuestionProgress(mastered(2), { isCorrect: true, now });
+    expect(third.reviewStage).toBe(2);
+    expect(third.nextReviewAt).toEqual(addDays(now, 90));
+  });
+
+  it("ошибка сбрасывает ступень и возвращает повтор на завтра", () => {
+    const result = nextQuestionProgress(mastered(2), { isCorrect: false, now });
+
+    expect(result.masteryAfter).toBe(3);
+    expect(result.reviewStage).toBe(0);
+    expect(result.nextReviewAt).toEqual(addDays(now, 1));
+  });
+
+  it("после ошибки освоение снова начинается с 35 дней", () => {
+    const relearned = nextQuestionProgress(
+      state({
+        masteryLevel: 4,
+        correctStreak: 2,
+        attemptsWithCorrect: 4,
+        lastSeenAt: addDays(now, -7),
+      }),
+      { isCorrect: true, now },
+    );
+
+    expect(relearned.masteryAfter).toBe(5);
+    expect(relearned.reviewStage).toBe(0);
+    expect(relearned.nextReviewAt).toEqual(addDays(now, 35));
+  });
+
+  it("для неосвоенных вопросов ступень равна 0", () => {
+    const result = nextQuestionProgress(state({ masteryLevel: 3, reviewStage: 2 }), {
+      isCorrect: true,
+      now,
+    });
+
+    expect(result.masteryAfter).toBe(3);
+    expect(result.reviewStage).toBe(0);
+  });
+
+  it("reviewIntervalDays держит ступень в границах лестницы", () => {
+    expect(reviewIntervalDays(5, 0)).toBe(35);
+    expect(reviewIntervalDays(5, 1)).toBe(60);
+    expect(reviewIntervalDays(5, 2)).toBe(90);
+    expect(reviewIntervalDays(5, 99)).toBe(90);
+    expect(reviewIntervalDays(5, -1)).toBe(35);
+    expect(MAX_REVIEW_STAGE).toBe(2);
+  });
+});
+
+describe("mergeReviewStage", () => {
+  it("у освоенного вопроса оставляет большую ступень", () => {
+    expect(mergeReviewStage(5, 0, 2)).toBe(2);
+    expect(mergeReviewStage(5, 2, 1)).toBe(2);
+  });
+
+  it("для неосвоенного вопроса сбрасывает ступень", () => {
+    expect(mergeReviewStage(4, 2, 2)).toBe(0);
   });
 });
 

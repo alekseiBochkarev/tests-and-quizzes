@@ -96,6 +96,7 @@ export async function loadAccountExportSource(
           correctCount: true,
           wrongCount: true,
           masteryLevel: true,
+          reviewStage: true,
           lastSeenAt: true,
           nextReviewAt: true,
           question: {

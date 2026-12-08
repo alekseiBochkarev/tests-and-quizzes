@@ -10,6 +10,16 @@ import { addDays, elapsedDays } from "@/lib/progress/time";
 export const MAX_MASTERY = 5;
 export const MASTERED_FROM = 4;
 
+/**
+ * Интервалы повторения освоенного вопроса (LRN-03).
+ *
+ * Ступень хранится в `QuestionProgress.reviewStage`: первый повтор после
+ * освоения — через 35 дней, затем 60 и 90. Дальше интервал не растёт, чтобы
+ * вопрос всё равно возвращался.
+ */
+export const MASTERED_REVIEW_INTERVALS = [35, 60, 90] as const;
+export const MAX_REVIEW_STAGE = MASTERED_REVIEW_INTERVALS.length - 1;
+
 export type QuestionProgressState = {
   seenCount: number;
   correctCount: number;
@@ -17,6 +27,7 @@ export type QuestionProgressState = {
   correctStreak: number;
   attemptsWithCorrect: number;
   masteryLevel: number;
+  reviewStage: number;
   lastSeenAt: Date | null;
   nextReviewAt: Date | null;
 };
@@ -41,12 +52,14 @@ export function emptyQuestionProgress(): QuestionProgressState {
     correctStreak: 0,
     attemptsWithCorrect: 0,
     masteryLevel: 0,
+    reviewStage: 0,
     lastSeenAt: null,
     nextReviewAt: null,
   };
 }
 
-function reviewIntervalDays(masteryLevel: number): number {
+/** Интервал повторения по освоению и ступени (в днях). */
+export function reviewIntervalDays(masteryLevel: number, reviewStage = 0): number {
   switch (masteryLevel) {
     case 2:
       return 3;
@@ -55,10 +68,38 @@ function reviewIntervalDays(masteryLevel: number): number {
     case 4:
       return 16;
     case 5:
-      return 35;
+      return MASTERED_REVIEW_INTERVALS[Math.min(Math.max(reviewStage, 0), MAX_REVIEW_STAGE)]!;
     default:
       return 1;
   }
+}
+
+/**
+ * Ступень повторения после ответа.
+ *
+ * Ошибка возвращает вопрос в начало лестницы. Первый верный ответ на уровне 5
+ * даёт ступень 0 (35 дней), каждый следующий — +1 до 90 дней.
+ */
+function nextReviewStage(
+  current: QuestionProgressState,
+  isCorrect: boolean,
+  masteryAfter: number,
+): number {
+  if (!isCorrect || masteryAfter < MAX_MASTERY) return 0;
+  if (current.masteryLevel < MAX_MASTERY) return 0;
+
+  return Math.min(current.reviewStage + 1, MAX_REVIEW_STAGE);
+}
+
+/**
+ * Ступень повторения при слиянии двух записей прогресса (GST-02).
+ *
+ * Для освоенного вопроса сохраняется больший прогресс по лестнице, иначе
+ * ступень не имеет смысла и сбрасывается.
+ */
+export function mergeReviewStage(masteryLevel: number, first: number, second: number): number {
+  if (masteryLevel < MAX_MASTERY) return 0;
+  return Math.max(first, second);
 }
 
 /** Следующий mastery при верном ответе. */
@@ -113,9 +154,10 @@ export function nextQuestionProgress(
   const masteryAfter = input.isCorrect
     ? masteryAfterCorrect(current, input.now)
     : masteryAfterWrong(current);
+  const reviewStage = nextReviewStage(current, input.isCorrect, masteryAfter);
 
   const nextReviewAt = input.isCorrect
-    ? addDays(input.now, reviewIntervalDays(masteryAfter))
+    ? addDays(input.now, reviewIntervalDays(masteryAfter, reviewStage))
     : addDays(input.now, 1);
 
   return {
@@ -125,6 +167,7 @@ export function nextQuestionProgress(
     correctStreak: input.isCorrect ? current.correctStreak + 1 : 0,
     attemptsWithCorrect: current.attemptsWithCorrect + (input.isCorrect ? 1 : 0),
     masteryLevel: masteryAfter,
+    reviewStage,
     lastSeenAt: input.now,
     nextReviewAt,
     masteryBefore,

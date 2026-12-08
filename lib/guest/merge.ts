@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { AttemptStatus } from "@/lib/generated/prisma/enums";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { levelForXp } from "@/lib/progress/level";
+import { mergeReviewStage } from "@/lib/progress/mastery";
 import { isBetterProgress, summarizeActivity } from "@/lib/guest/rules";
 
 /**
@@ -17,7 +18,8 @@ import { isBetterProgress, summarizeActivity } from "@/lib/guest/rules";
  * - «Тест дня» за ту же дату у аккаунта уже есть → у гостевой попытки
  *   обнуляется `dailyDate`, попытка остаётся обычной записью в истории;
  * - прогресс по вопросу — побеждает более высокое освоение, затем более
- *   поздний `lastSeenAt`, затем больше показов;
+ *   поздний `lastSeenAt`, затем больше показов; у освоенного вопроса ступень
+ *   повторения берётся максимальной из двух записей;
  * - `TopicProgress` не переносится, а пересчитывается по итоговым вопросам;
  * - `UserStats` и серия пересчитываются из перенесённых попыток и активности.
  */
@@ -120,6 +122,13 @@ async function mergeQuestionProgress(
         correctStreak: winner.correctStreak,
         attemptsWithCorrect: winner.attemptsWithCorrect,
         masteryLevel: winner.masteryLevel,
+        // Ступень 35/60/90 — накопленный результат: для освоенного вопроса
+        // сохраняем большую из двух, иначе побеждает запись-победитель.
+        reviewStage: mergeReviewStage(
+          winner.masteryLevel,
+          guestRow.reviewStage,
+          target.reviewStage,
+        ),
         lastResult: winner.lastResult,
         lastSeenAt: winner.lastSeenAt,
         nextReviewAt: winner.nextReviewAt,
