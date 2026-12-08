@@ -41,6 +41,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
   const verified = first(params.verified) === "1";
   const reset = first(params.reset) === "1";
+  const emailChanged = first(params.emailChanged) === "1";
   const error = errorMessage(first(params.error));
 
   return (
@@ -68,6 +69,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       {reset ? (
         <Alert variant="success" title="Пароль изменён">
           Войдите с новым паролем.
+        </Alert>
+      ) : null}
+
+      {emailChanged ? (
+        <Alert variant="success" title="Почта изменена">
+          Новый адрес подтверждён. Войдите с новым адресом почты.
         </Alert>
       ) : null}
 

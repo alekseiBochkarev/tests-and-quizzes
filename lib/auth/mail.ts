@@ -17,7 +17,7 @@ import { maskEmail } from "@/lib/auth/identity";
 
 export const DEV_MAIL_LOG_PATH = path.join(process.cwd(), "logs", "dev-mail.log");
 
-export type MailType = "verify_email" | "reset_password";
+export type MailType = "verify_email" | "reset_password" | "change_email" | "email_change_notice";
 
 export type MailMessage = {
   to: string;
@@ -37,8 +37,7 @@ export type DevMailEntry = {
 
 export type SendMailResult = { ok: boolean; transport: "log" | "smtp"; sent: boolean };
 
-const BLOCK_RE =
-  /^===== MAIL ([^\r\n]+) =====\r?\n([\s\S]*?)\r?\n===== END MAIL =====\r?$/gm;
+const BLOCK_RE = /^===== MAIL ([^\r\n]+) =====\r?\n([\s\S]*?)\r?\n===== END MAIL =====\r?$/gm;
 
 function headerValue(value: string): string {
   return value.replace(/[\r\n]+/g, " ").trim();
@@ -129,8 +128,7 @@ async function sendViaSmtp(message: MailMessage): Promise<SendMailResult> {
       host: smtp.host,
       port: smtp.port,
       secure: smtp.secure,
-      auth:
-        smtp.user && smtp.password ? { user: smtp.user, pass: smtp.password } : undefined,
+      auth: smtp.user && smtp.password ? { user: smtp.user, pass: smtp.password } : undefined,
     });
 
     await transporter.sendMail({
@@ -186,7 +184,13 @@ function actionButton(url: string, label: string): string {
   ].join("");
 }
 
-function wrapHtml(params: { heading: string; intro: string; buttonLabel: string; url: string; footer: string }): string {
+function wrapHtml(params: {
+  heading: string;
+  intro: string;
+  buttonLabel: string;
+  url: string;
+  footer: string;
+}): string {
   return [
     '<!doctype html><html lang="ru"><body style="margin:0;padding:24px;background:#f6f4ef;',
     'font-family:Arial,sans-serif;color:#1b1f24;">',
@@ -251,6 +255,77 @@ export function buildResetEmail(params: { to: string; token: string }): MailMess
       buttonLabel: "Задать новый пароль",
       url,
       footer: `Ссылка действует ${hours} ч. Если вы не запрашивали смену пароля, просто удалите письмо — пароль останется прежним.`,
+    }),
+  };
+}
+
+/**
+ * Письмо на новый адрес (ACC-02). Пока ссылку не открыли, вход остаётся
+ * по старой почте: смена не происходит от одного запроса.
+ */
+export function buildChangeEmailEmail(params: { to: string; token: string }): MailMessage {
+  const url = `${authConfig.appUrl}/confirm-email-change?token=${encodeURIComponent(params.token)}`;
+  const hours = authConfig.verifyTokenTtlHours;
+
+  return {
+    to: params.to,
+    type: "change_email",
+    subject: "Подтвердите новый адрес почты — Тесты",
+    text: [
+      "Здравствуйте!",
+      "",
+      "Вы запросили смену адреса почты в аккаунте «Тесты».",
+      "Чтобы подтвердить новый адрес, откройте ссылку:",
+      url,
+      "",
+      `Ссылка действует ${hours} ч. До подтверждения вход остаётся по старой почте. Если вы не запрашивали смену, просто удалите письмо.`,
+    ].join("\n"),
+    html: wrapHtml({
+      heading: "Подтвердите новый адрес",
+      intro: "Вы запросили смену почты. Нажмите кнопку, чтобы подтвердить новый адрес.",
+      buttonLabel: "Подтвердить новый адрес",
+      url,
+      footer: `Ссылка действует ${hours} ч. До подтверждения вход остаётся по старой почте. Если вы не запрашивали смену, просто удалите письмо.`,
+    }),
+  };
+}
+
+function wrapNoticeHtml(params: { heading: string; intro: string; footer: string }): string {
+  return [
+    '<!doctype html><html lang="ru"><body style="margin:0;padding:24px;background:#f6f4ef;',
+    'font-family:Arial,sans-serif;color:#1b1f24;">',
+    '<div style="max-width:560px;margin:0 auto;background:#ffffff;padding:28px;border-radius:16px;">',
+    `<h1 style="font-size:24px;line-height:1.3;margin:0 0 16px;">${params.heading}</h1>`,
+    `<p style="font-size:18px;line-height:1.6;margin:0 0 16px;">${params.intro}</p>`,
+    `<p style="font-size:16px;line-height:1.6;color:#4a525c;margin:0;">${params.footer}</p>`,
+    "</div></body></html>",
+  ].join("");
+}
+
+/**
+ * Уведомление на старый адрес: владелец должен узнать о запросе, даже если
+ * письмо на новый адрес перехватили. Токена здесь нет — только предупреждение.
+ */
+export function buildEmailChangeNotice(params: { to: string; newEmail: string }): MailMessage {
+  const footer =
+    "Если вы не запрашивали смену, смените пароль и выйдите на всех устройствах. Старый адрес останется рабочим, пока новый не подтверждён.";
+
+  return {
+    to: params.to,
+    type: "email_change_notice",
+    subject: "Запрошена смена почты — Тесты",
+    text: [
+      "Здравствуйте!",
+      "",
+      `В аккаунте «Тесты» запрошена смена адреса почты на ${params.newEmail}.`,
+      "Если это были вы, подтвердите новый адрес по ссылке из письма, которое пришло на него.",
+      "",
+      footer,
+    ].join("\n"),
+    html: wrapNoticeHtml({
+      heading: "Запрошена смена почты",
+      intro: `В аккаунте «Тесты» запрошена смена адреса почты на ${params.newEmail}. Если это были вы, подтвердите новый адрес по ссылке из письма, которое пришло на него.`,
+      footer,
     }),
   };
 }

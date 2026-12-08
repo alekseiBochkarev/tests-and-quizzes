@@ -138,6 +138,8 @@ model EmailToken {
   userId      String
   type        EmailTokenType
   tokenHash   String         @unique
+  /// Новый адрес для CHANGE_EMAIL; для VERIFY_EMAIL и RESET_PASSWORD — null.
+  newEmail    String?
   expiresAt   DateTime
   usedAt      DateTime?
   createdAt   DateTime       @default(now())

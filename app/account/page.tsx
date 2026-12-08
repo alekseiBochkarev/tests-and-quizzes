@@ -29,7 +29,14 @@ function formatDate(value: Date | null, timeZone: string): string {
   }
 }
 
-export default async function AccountPage() {
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const emailChanged = params.emailChanged === "1";
+
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/account");
 
@@ -89,6 +96,30 @@ export default async function AccountPage() {
           Вы вошли как <span className="font-semibold text-ink">{user.email}</span>.
         </p>
       </div>
+
+      {emailChanged ? (
+        <Alert variant="success" title="Почта изменена">
+          Новый адрес подтверждён. Используйте его для входа на других устройствах.
+        </Alert>
+      ) : null}
+
+      <section aria-labelledby="login-title" className="space-y-4">
+        <h2 id="login-title" className="text-2xl font-bold">
+          Вход и почта
+        </h2>
+
+        <Card className="space-y-4">
+          <p className="text-base text-ink-soft">
+            Почта для входа: <span className="font-semibold text-ink">{user.email}</span>.
+            Подтверждена — по ней можно войти и восстановить пароль.
+          </p>
+          <div>
+            <Button href="/account/email" variant="secondary">
+              Сменить почту…
+            </Button>
+          </div>
+        </Card>
+      </section>
 
       <section aria-labelledby="summary-title" className="space-y-4">
         <h2 id="summary-title" className="text-2xl font-bold">

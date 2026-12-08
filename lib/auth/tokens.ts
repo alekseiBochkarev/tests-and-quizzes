@@ -14,6 +14,7 @@ import type { EmailTokenType } from "@/lib/generated/prisma/enums";
 
 export const TOKEN_VERIFY: EmailTokenType = "VERIFY_EMAIL";
 export const TOKEN_RESET: EmailTokenType = "RESET_PASSWORD";
+export const TOKEN_CHANGE_EMAIL: EmailTokenType = "CHANGE_EMAIL";
 
 export const TOKEN_BYTES = 32;
 
@@ -28,6 +29,8 @@ export function hashToken(token: string): string {
 }
 
 export function tokenTtlMs(type: EmailTokenType): number {
+  // Смена email подтверждается тем же сроком, что и первичная проверка адреса:
+  // у пользователя должно быть время открыть письмо, но не бесконечно.
   const hours =
     type === TOKEN_RESET ? authConfig.resetTokenTtlHours : authConfig.verifyTokenTtlHours;
   return hours * 60 * 60 * 1000;
@@ -41,6 +44,8 @@ export async function issueToken(params: {
   userId: string;
   type: EmailTokenType;
   requestIp?: string | null;
+  /** Для CHANGE_EMAIL — адрес, который подтверждает письмо. */
+  newEmail?: string | null;
 }): Promise<{ token: string; expiresAt: Date }> {
   const now = new Date();
 
@@ -57,6 +62,7 @@ export async function issueToken(params: {
       userId: params.userId,
       type: params.type,
       tokenHash: hashToken(token),
+      newEmail: params.newEmail ?? null,
       expiresAt,
       requestedIp: params.requestIp ?? null,
     },
@@ -75,7 +81,13 @@ export async function issueToken(params: {
 }
 
 export type TokenLookup =
-  | { status: "valid"; tokenId: string; userId: string; expiresAt: Date }
+  | {
+      status: "valid";
+      tokenId: string;
+      userId: string;
+      expiresAt: Date;
+      newEmail: string | null;
+    }
   | { status: "expired"; tokenId: string; userId: string }
   | { status: "invalid" };
 
@@ -92,6 +104,7 @@ export async function lookupToken(
       id: true,
       userId: true,
       type: true,
+      newEmail: true,
       expiresAt: true,
       usedAt: true,
     },
@@ -110,5 +123,6 @@ export async function lookupToken(
     tokenId: token.id,
     userId: token.userId,
     expiresAt: token.expiresAt,
+    newEmail: token.newEmail,
   };
 }

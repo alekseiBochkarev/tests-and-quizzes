@@ -5,6 +5,7 @@ type TokenRow = {
   userId: string;
   type: string;
   tokenHash: string;
+  newEmail: string | null;
   expiresAt: Date;
   usedAt: Date | null;
 };
@@ -27,6 +28,7 @@ import {
   lookupToken,
   tokenTtlMs,
   TOKEN_BYTES,
+  TOKEN_CHANGE_EMAIL,
   TOKEN_RESET,
   TOKEN_VERIFY,
 } from "@/lib/auth/tokens";
@@ -74,6 +76,10 @@ describe("tokenTtlMs", () => {
     expect(tokenTtlMs(TOKEN_VERIFY)).toBe(24 * HOUR_MS);
     expect(tokenTtlMs(TOKEN_RESET)).toBe(1 * HOUR_MS);
   });
+
+  it("смена email использует срок подтверждения адреса", () => {
+    expect(tokenTtlMs(TOKEN_CHANGE_EMAIL)).toBe(tokenTtlMs(TOKEN_VERIFY));
+  });
 });
 
 describe("lookupToken", () => {
@@ -83,6 +89,7 @@ describe("lookupToken", () => {
       userId: "user-1",
       type: TOKEN_VERIFY,
       tokenHash: hashToken("raw-token"),
+      newEmail: null,
       expiresAt: new Date(Date.now() + HOUR_MS),
       usedAt: null,
       ...overrides,
@@ -99,6 +106,19 @@ describe("lookupToken", () => {
       tokenId: "token-1",
       userId: "user-1",
       expiresAt: expect.any(Date),
+      newEmail: null,
+    });
+  });
+
+  it("возвращает новый адрес из токена смены email", async () => {
+    insert({ type: TOKEN_CHANGE_EMAIL, newEmail: "new@example.com" });
+
+    await expect(lookupToken("raw-token", TOKEN_CHANGE_EMAIL)).resolves.toEqual({
+      status: "valid",
+      tokenId: "token-1",
+      userId: "user-1",
+      expiresAt: expect.any(Date),
+      newEmail: "new@example.com",
     });
   });
 

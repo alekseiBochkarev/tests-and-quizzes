@@ -79,6 +79,7 @@ const envSchema = z
     AUTH_RL_FORGOT_PER_IP_H: positiveInt(10),
     AUTH_RL_RESET_PER_IP_H: positiveInt(5),
     AUTH_RL_CHANGE_PASSWORD_PER_USER_H: positiveInt(5),
+    AUTH_RL_CHANGE_EMAIL_PER_USER_H: positiveInt(5),
     AUTH_RL_GUEST_CREATE_PER_IP_H: positiveInt(10),
 
     // Гостевой режим (GST-01): сколько тренировок можно начать без аккаунта

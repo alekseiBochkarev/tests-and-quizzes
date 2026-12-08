@@ -165,6 +165,15 @@ export function checkChangePasswordRateLimit(userId: string | null): RateLimitRe
   );
 }
 
+/**
+ * Запрос смены email (ACC-02): редкое действие, но каждое письмо уходит на
+ * внешний адрес. Лимит не даёт использовать форму как рассылку.
+ */
+export function checkChangeEmailRateLimit(userId: string | null): RateLimitResult {
+  if (!userId) return ALLOWED;
+  return check(`change-email:user:${userId}`, authConfig.rateLimit.changeEmailPerUserH, HOUR_MS);
+}
+
 /** Защита игровых операций от перебора и случайных циклов. */
 export function checkAttemptStartRateLimit(userId: string | null): RateLimitResult {
   if (!userId) return ALLOWED;

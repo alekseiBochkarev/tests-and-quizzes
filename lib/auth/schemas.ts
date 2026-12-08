@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PASSWORD_MESSAGES } from "@/lib/auth/passwordPolicy";
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_MESSAGES,
+} from "@/lib/auth/passwordPolicy";
 
 /**
  * Zod-схемы API и форм (§4.5). Один набор сообщений для API и UI:
@@ -52,8 +56,16 @@ export const resetPasswordSchema = z.object({
 });
 
 export const changePasswordSchema = z.object({
-  currentPassword: z.string({ message: "Введите текущий пароль." }).min(1, "Введите текущий пароль."),
+  currentPassword: z
+    .string({ message: "Введите текущий пароль." })
+    .min(1, "Введите текущий пароль."),
   newPassword: passwordSchema,
+});
+
+/** ACC-02: запрос смены email. Пароль подтверждает, что действие делает владелец. */
+export const changeEmailSchema = z.object({
+  newEmail: emailSchema,
+  password: z.string({ message: "Введите пароль." }).min(1, "Введите пароль.").max(1024),
 });
 
 /** ACC-01: подтверждение удаления аккаунта. Слово проверяется отдельно. */

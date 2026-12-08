@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  checkChangeEmailRateLimit,
   checkLoginRateLimit,
   checkRegisterRateLimit,
   clientIp,
@@ -103,6 +104,16 @@ describe("checkRegisterRateLimit", () => {
       expect(checkRegisterRateLimit("user@example.com", null).limited).toBe(false);
     }
     expect(checkRegisterRateLimit("user@example.com", null).limited).toBe(true);
+  });
+});
+
+describe("checkChangeEmailRateLimit", () => {
+  it("разрешает 5 запросов смены почты в час на пользователя", () => {
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      expect(checkChangeEmailRateLimit("user-1").limited).toBe(false);
+    }
+    expect(checkChangeEmailRateLimit("user-1").limited).toBe(true);
+    expect(checkChangeEmailRateLimit("user-2").limited).toBe(false);
   });
 });
 

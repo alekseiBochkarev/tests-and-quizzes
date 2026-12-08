@@ -34,7 +34,7 @@ export async function register(page: Page, email: string): Promise<void> {
  * Файл `logs/dev-mail.log` — это почтовый ящик, а не лог приложения;
  * полный URL с токеном доступен только при APP_ENV != production.
  */
-export async function readVerifyLink(page: Page, email: string): Promise<string> {
+async function readMailLink(page: Page, email: string, pattern: RegExp): Promise<string> {
   const response = await page.request.get("/_dev/mailbox");
   expect(response.ok(), "страница /_dev/mailbox должна открываться в тестовом окружении").toBe(
     true,
@@ -44,10 +44,33 @@ export async function readVerifyLink(page: Page, email: string): Promise<string>
   const emailIndex = html.indexOf(email);
   expect(emailIndex, `письмо для ${email} должно быть в dev-mailbox`).toBeGreaterThanOrEqual(0);
 
-  const match = html.slice(emailIndex).match(/\/verify-email\?token=[^"'\s<]+/);
+  const match = html.slice(emailIndex).match(pattern);
   expect(match, "в письме должна быть ссылка подтверждения").not.toBeNull();
 
   return match?.[0] ?? "";
+}
+
+export async function readVerifyLink(page: Page, email: string): Promise<string> {
+  return readMailLink(page, email, /\/verify-email\?token=[^"'\s<]+/);
+}
+
+/** Ссылка подтверждения смены почты (ACC-02). */
+export async function readChangeEmailLink(page: Page, email: string): Promise<string> {
+  return readMailLink(page, email, /\/confirm-email-change\?token=[^"'\s<]+/);
+}
+
+/** HTML dev-mailbox для проверки уведомлений без ссылок. */
+export async function readMailboxHtml(page: Page): Promise<string> {
+  const response = await page.request.get("/_dev/mailbox");
+  expect(response.ok()).toBe(true);
+  return response.text();
+}
+
+/** Выход через кнопку на /account. Возвращает на главную. */
+export async function logout(page: Page): Promise<void> {
+  await page.goto("/account");
+  await page.locator("#main").getByRole("button", { name: "Выйти", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
 }
 
 /** Регистрация → письмо → подтверждение. Возвращает email созданного пользователя. */
