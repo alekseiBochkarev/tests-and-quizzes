@@ -14,6 +14,7 @@ export type QuestionCandidate = {
   masteryLevel: number;
   nextReviewAt: Date | null;
   lastSeenAt: Date | null;
+  /** Оценка интереса к теме 0…1, вычисленная по занятиям. */
   interestWeight?: number;
 };
 
@@ -51,7 +52,10 @@ export function scoreQuestion(candidate: QuestionCandidate, now: Date): number {
   score += candidate.wrongCount * 10;
 
   if ((candidate.interestWeight ?? 0) > 0) {
-    score += 40;
+    // Интерес — это оценка 0…1 по занятиям (LRN-04), а не флаг: слабый
+    // интерес поднимает вопрос меньше, чем уверенный.
+    const affinity = Math.min(1, Math.max(0, candidate.interestWeight ?? 0));
+    score += Math.round(40 * affinity);
   }
 
   if (

@@ -24,7 +24,7 @@ function source(): AccountExportSource {
       timezone: "Europe/Moscow",
       createdAt: new Date("2026-01-10T09:00:00.000Z"),
       emailVerifiedAt: new Date("2026-01-10T09:05:00.000Z"),
-      interestsSetAt: new Date("2026-01-11T09:00:00.000Z"),
+      topicPersonalization: true,
     },
     consents: [
       {
@@ -36,11 +36,13 @@ function source(): AccountExportSource {
         createdAt: new Date("2026-01-10T08:59:00.000Z"),
       },
     ],
-    interests: [
+    topicAffinities: [
       {
         weight: 2,
-        source: "MANUAL",
-        createdAt: new Date("2026-01-11T09:00:00.000Z"),
+        signalCount: 3,
+        signals: { started: 1, completed: 2, daily: 0, accuracySum: 1.5, accuracyCount: 2 },
+        lastSignalAt: new Date("2026-02-01T12:07:00.000Z"),
+        updatedAt: new Date("2026-02-01T12:07:00.000Z"),
         topic: { slug: "history", title: "История", category: { title: "Гуманитарные" } },
       },
     ],
@@ -127,7 +129,7 @@ describe("buildAccountExport", () => {
     const payload = buildAccountExport(source(), AT);
 
     expect(payload.format).toBe("testy-account-export");
-    expect(payload.version).toBe(1);
+    expect(payload.version).toBe(2);
     expect(payload.exportedAt).toBe("2026-11-25T10:00:00.000Z");
   });
 
@@ -147,6 +149,15 @@ describe("buildAccountExport", () => {
     expect(payload.attempts[0]?.answers[0]?.answeredAt).toBe("2026-02-01T12:01:00.000Z");
     expect(payload.stats?.lastActiveDate).toBe("2026-02-01T00:00:00.000Z");
     expect(payload.dailyActivity[0]?.date).toBe("2026-02-01T00:00:00.000Z");
+    expect(payload.topicAffinities[0]?.lastSignalAt).toBe("2026-02-01T12:07:00.000Z");
+  });
+
+  it("отдаёт вычисленные темы и настройку подбора", () => {
+    const payload = buildAccountExport(source(), AT);
+
+    expect(payload.topicAffinities).toHaveLength(1);
+    expect(payload.topicAffinities[0]?.topic.title).toBe("История");
+    expect(payload.profile.topicPersonalization).toBe(true);
   });
 
   it("сохраняет пустые значения как null", () => {

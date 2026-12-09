@@ -5,6 +5,7 @@ import { levelProgress, type LevelProgress } from "@/lib/progress/level";
 import { recommendTopics, type TopicRecommendation } from "@/lib/progress/recommendations";
 import { accuracyPercent } from "@/lib/progress/stats";
 import { countDueQuestions } from "@/lib/attempts/service";
+import { getAffinityScores } from "@/lib/topics/personalization";
 
 /**
  * Данные главной и «Моих результатов».
@@ -129,7 +130,7 @@ async function loadRecommendations(
   now: Date,
   limit = 3,
 ): Promise<TopicRecommendationCard[]> {
-  const [topics, progressRows, interestRows, questionProgressRows, dueRows] = await Promise.all([
+  const [topics, progressRows, affinityScores, questionProgressRows, dueRows] = await Promise.all([
     prisma.topic.findMany({
       where: { status: ContentStatus.PUBLISHED },
       orderBy: [{ category: { order: "asc" } }, { order: "asc" }],
@@ -139,7 +140,7 @@ async function loadRecommendations(
       },
     }),
     prisma.topicProgress.findMany({ where: { userId } }),
-    prisma.userInterest.findMany({ where: { userId }, select: { topicId: true } }),
+    getAffinityScores(userId, now),
     prisma.questionProgress.findMany({
       where: { userId, question: { status: ContentStatus.PUBLISHED } },
       select: { seenCount: true, question: { select: { topicId: true } } },
@@ -155,7 +156,6 @@ async function loadRecommendations(
   ]);
 
   const progressByTopic = new Map(progressRows.map((row) => [row.topicId, row]));
-  const interests = new Set(interestRows.map((row) => row.topicId));
   const seenByTopic = new Map<string, number>();
   for (const row of questionProgressRows) {
     if (row.seenCount > 0) {
@@ -176,7 +176,7 @@ async function loadRecommendations(
       const seen = seenByTopic.get(topic.id) ?? 0;
       return {
         topicId: topic.id,
-        interestWeight: interests.has(topic.id) ? 1 : 0,
+        interestWeight: affinityScores.get(topic.id) ?? 0,
         dueQuestions: dueByTopic.get(topic.id) ?? 0,
         progress: progress?.progress ?? 0,
         unseenQuestions: Math.max(0, topic._count.questions - seen),

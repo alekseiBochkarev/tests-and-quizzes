@@ -5,7 +5,7 @@ import { login, registerAndVerify } from "./helpers";
 
 /**
  * Сквозной сценарий учебного контура Sprint 2:
- * каталог → интересы → тренировка → результат → «Мои результаты».
+ * каталог → тренировка → результат → «Мои результаты».
  * Сид с демо-контентом выполняется перед e2e (npm run db:seed).
  */
 
@@ -37,17 +37,14 @@ test.describe("Учебный контур", () => {
     await expect(page.getByText("Вопрос 1 из 10")).toBeVisible();
   });
 
-  test("интересы, тренировка на 10 вопросов и результат", async ({ page }) => {
+  test("тренировка на 10 вопросов и результат", async ({ page }) => {
     const email = await registerAndVerify(page, "learning");
     await login(page, email);
     await expect(page).toHaveURL(/\/account$/);
 
-    // Онбординг интересов показывается один раз после регистрации.
+    // Ручного выбора интересов больше нет: каталог открывается сразу.
     await page.goto("/tests");
-    await expect(page.getByRole("heading", { name: "Что вам интересно?" })).toBeVisible();
-    await page.getByRole("checkbox", { name: TOPIC_TITLE }).check();
-    await page.getByRole("button", { name: "Сохранить" }).click();
-    await expect(page.getByText("Сохранено", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Тесты", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Что вам интересно?" })).toHaveCount(0);
 
     await page.goto(`/tests/${TOPIC_SLUG}`);

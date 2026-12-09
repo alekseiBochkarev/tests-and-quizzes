@@ -12,7 +12,8 @@ import { prisma } from "@/lib/db";
  * Что удаляем полностью:
  * - `AuthIdentity` — внешние идентификаторы входа;
  * - `EmailToken` — ссылки подтверждения и сброса;
- * - `UserInterest` — персональные предпочтения.
+ * - `UserInterest` → заменён на `TopicAffinity`: персональные предпочтения
+ *   удаляются, даже если вычислены по занятиям.
  *
  * Что обезличиваем:
  * - email → `deleted-<id>@deleted.invalid` (освобождает настоящий адрес);
@@ -37,7 +38,8 @@ export async function anonymizeAccount(userId: string): Promise<void> {
         name: null,
         avatarUrl: null,
         emailVerifiedAt: null,
-        interestsSetAt: null,
+        topicPersonalization: false,
+        affinityResetAt: null,
         lastLoginAt: null,
         failedLoginCount: 0,
         lockedUntil: null,
@@ -49,7 +51,7 @@ export async function anonymizeAccount(userId: string): Promise<void> {
 
     await tx.authIdentity.deleteMany({ where: { userId } });
     await tx.emailToken.deleteMany({ where: { userId } });
-    await tx.userInterest.deleteMany({ where: { userId } });
+    await tx.topicAffinity.deleteMany({ where: { userId } });
 
     await tx.consent.updateMany({
       where: { userId },

@@ -3,6 +3,9 @@
 **Приоритет:** P0 (первый учебный цикл после фундамента)
 **Оценка:** 8–12 pd
 **Статус:** реализовано 12.11.2026
+**Обновление:** ручной выбор интересов убран в LRN-04 (09.12.2026) —
+см. [`19-topic-personalization.md`](19-topic-personalization.md). Разделы про
+онбординг ниже описывают историческое состояние Sprint 2.
 **Ветка:** работа велась в `master`
 **Основание:** [`docs/05-learning-experience.md`](../05-learning-experience.md), [`docs/03-progress-model.md`](../03-progress-model.md)
 

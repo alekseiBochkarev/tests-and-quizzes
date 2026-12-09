@@ -31,8 +31,8 @@ export async function SiteHeader({ textSize }: { textSize: TextSize }) {
             Тесты
           </Link>
           {user && !isGuest ? (
-            <Link href="/interests" className={navLinkClasses}>
-              Интересы
+            <Link href="/my-topics" className={navLinkClasses}>
+              Мои темы
             </Link>
           ) : null}
           <Link href="/account" className={navLinkClasses}>

@@ -231,8 +231,8 @@ export default async function HomePage({
 
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         <Button href="/tests">Все тесты</Button>
-        <Button href="/interests" variant="secondary">
-          Мои интересы
+        <Button href="/my-topics" variant="secondary">
+          Мои темы
         </Button>
         <Button href="/account" variant="secondary">
           Мои результаты

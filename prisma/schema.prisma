@@ -61,37 +61,33 @@ enum AttemptStatus {
   ABANDONED
 }
 
-enum InterestSource {
-  ONBOARDING
-  MANUAL
-  BEHAVIOR
-}
-
 model User {
-  id               String    @id @default(cuid())
-  email            String
-  emailNormalized  String    @unique
-  passwordHash     String?
-  name             String?
-  avatarUrl        String?
-  role             UserRole  @default(USER)
-  isGuest          Boolean   @default(false)
-  emailVerifiedAt  DateTime?
-  sessionEpoch     Int       @default(0)
-  timezone         String    @default("Europe/Moscow")
-  failedLoginCount Int       @default(0)
-  lockedUntil      DateTime?
-  lastLoginAt      DateTime?
-  // Когда пользователь прошёл или пропустил выбор интересов.
-  interestsSetAt   DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-  deletedAt        DateTime?
+  id                   String    @id @default(cuid())
+  email                String
+  emailNormalized      String    @unique
+  passwordHash         String?
+  name                 String?
+  avatarUrl            String?
+  role                 UserRole  @default(USER)
+  isGuest              Boolean   @default(false)
+  emailVerifiedAt      DateTime?
+  sessionEpoch         Int       @default(0)
+  timezone             String    @default("Europe/Moscow")
+  failedLoginCount     Int       @default(0)
+  lockedUntil          DateTime?
+  lastLoginAt          DateTime?
+  // Подбирать темы по занятиям. Пользователь может отключить в «Моих темах».
+  topicPersonalization Boolean   @default(true)
+  // Момент сброса наблюдений: более старые попытки в пересчёт не попадают.
+  affinityResetAt      DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
 
   identities       AuthIdentity[]
   tokens           EmailToken[]
   consents         Consent[]
-  interests        UserInterest[]
+  topicAffinities  TopicAffinity[]
   attempts         Attempt[]
   questionProgress QuestionProgress[]
   topicProgress    TopicProgress[]
@@ -197,11 +193,11 @@ model Topic {
 
   category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
 
-  questions Question[]
-  quizzes   Quiz[]
-  interests UserInterest[]
-  attempts  Attempt[]
-  progress  TopicProgress[]
+  questions  Question[]
+  quizzes    Quiz[]
+  affinities TopicAffinity[]
+  attempts   Attempt[]
+  progress   TopicProgress[]
 
   @@index([categoryId, order])
   @@index([status])
@@ -287,19 +283,29 @@ model QuizQuestion {
   @@index([questionId])
 }
 
-model UserInterest {
-  id        String         @id @default(cuid())
-  userId    String
-  topicId   String
-  weight    Int            @default(1)
-  source    InterestSource @default(ONBOARDING)
-  createdAt DateTime       @default(now())
+// Интерес к теме, вычисленный по занятиям (LRN-04).
+// Отдельная таблица, а не явный выбор: наблюдение и ручная настройка — разные
+// сущности, и их нельзя смешивать в одной строке.
+model TopicAffinity {
+  id           String   @id @default(cuid())
+  userId       String
+  topicId      String
+  /// Сумма сигналов с затуханием. 0 — данных нет.
+  weight       Float    @default(0)
+  /// Сколько сигналов учтено: защита от вывода по одному случайному клику.
+  signalCount  Int      @default(0)
+  /// Разбивка сигналов для «Почему рекомендовано».
+  signals      Json     @default("{}")
+  /// Время последнего сигнала: от него считается затухание.
+  lastSignalAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
 
   @@unique([userId, topicId])
-  @@index([userId])
+  @@index([userId, weight])
 }
 
 // --- Попытки ---
@@ -365,21 +371,21 @@ model AttemptAnswer {
 // --- Прогресс ---
 
 model QuestionProgress {
-  id                 String    @id @default(cuid())
-  userId             String
-  questionId         String
-  seenCount          Int       @default(0)
-  correctCount       Int       @default(0)
-  wrongCount         Int       @default(0)
-  correctStreak      Int       @default(0)
-  attemptsWithCorrect Int      @default(0)
-  masteryLevel       Int       @default(0)
+  id                  String    @id @default(cuid())
+  userId              String
+  questionId          String
+  seenCount           Int       @default(0)
+  correctCount        Int       @default(0)
+  wrongCount          Int       @default(0)
+  correctStreak       Int       @default(0)
+  attemptsWithCorrect Int       @default(0)
+  masteryLevel        Int       @default(0)
   /// Ступень повторения освоенного вопроса: 0 → 35 дней, 1 → 60, 2+ → 90 (LRN-03).
-  reviewStage        Int       @default(0)
-  lastResult         Boolean?
-  lastSeenAt         DateTime?
-  nextReviewAt       DateTime?
-  updatedAt          DateTime  @updatedAt
+  reviewStage         Int       @default(0)
+  lastResult          Boolean?
+  lastSeenAt          DateTime?
+  nextReviewAt        DateTime?
+  updatedAt           DateTime  @updatedAt
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
@@ -390,22 +396,22 @@ model QuestionProgress {
 }
 
 model TopicProgress {
-  id               String    @id @default(cuid())
-  userId           String
-  topicId          String
-  totalQuestions   Int       @default(0)
-  seenQuestions    Int       @default(0)
-  masteredQuestions Int      @default(0)
-  answeredCount    Int       @default(0)
-  correctCount     Int       @default(0)
-  masteryPoints    Int       @default(0)
-  progress         Float     @default(0)
-  coverage         Float     @default(0)
-  quality          Float     @default(0)
-  accuracy         Float     @default(0)
-  level            Int       @default(0)
-  lastActivityAt   DateTime?
-  updatedAt        DateTime  @updatedAt
+  id                String    @id @default(cuid())
+  userId            String
+  topicId           String
+  totalQuestions    Int       @default(0)
+  seenQuestions     Int       @default(0)
+  masteredQuestions Int       @default(0)
+  answeredCount     Int       @default(0)
+  correctCount      Int       @default(0)
+  masteryPoints     Int       @default(0)
+  progress          Float     @default(0)
+  coverage          Float     @default(0)
+  quality           Float     @default(0)
+  accuracy          Float     @default(0)
+  level             Int       @default(0)
+  lastActivityAt    DateTime?
+  updatedAt         DateTime  @updatedAt
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)

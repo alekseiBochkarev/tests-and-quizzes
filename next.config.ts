@@ -22,6 +22,12 @@ const nextConfig: NextConfig = {
       { source: "/_dev/mailbox", destination: "/dev/mailbox" },
     ];
   },
+  async redirects() {
+    return [
+      // Старая страница выбора интересов: ручного выбора больше нет (LRN-04).
+      { source: "/interests", destination: "/my-topics", permanent: false },
+    ];
+  },
 };
 
 export default nextConfig;

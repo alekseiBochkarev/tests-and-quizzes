@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 
-import { InterestPicker } from "@/components/content/InterestPicker";
 import { TopicCard } from "@/components/content/TopicCard";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { getCurrentUser } from "@/lib/auth/currentUser";
 import { getCatalog } from "@/lib/content/catalog";
-import { getUserInterests } from "@/lib/interests/service";
 import { resolveTopicTheme } from "@/lib/ui/topicThemes";
 
 export const dynamic = "force-dynamic";
@@ -20,12 +18,7 @@ export const metadata: Metadata = {
 export default async function TestsPage() {
   const user = await getCurrentUser();
   const isGuest = user?.isGuest ?? false;
-  const [catalog, interests] = await Promise.all([
-    getCatalog(user?.id ?? null),
-    user ? getUserInterests(user.id) : Promise.resolve(null),
-  ]);
-
-  const showOnboarding = Boolean(user && !isGuest && interests && interests.setAt === null);
+  const catalog = await getCatalog(user?.id ?? null);
 
   return (
     <div className="space-y-8">
@@ -61,25 +54,13 @@ export default async function TestsPage() {
         </Alert>
       ) : null}
 
-      {showOnboarding && catalog.length > 0 ? (
-        <InterestPicker
-          mode="onboarding"
-          categories={catalog.map((category) => ({
-            id: category.id,
-            title: category.title,
-            topics: category.topics.map((topic) => ({ id: topic.id, title: topic.title })),
-          }))}
-          initialSelected={interests?.topicIds ?? []}
-        />
-      ) : null}
-
       {user && !isGuest ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button href="/account" variant="secondary">
             Мои результаты
           </Button>
-          <Button href="/interests" variant="quiet">
-            Изменить интересы
+          <Button href="/my-topics" variant="quiet">
+            Мои темы
           </Button>
         </div>
       ) : null}

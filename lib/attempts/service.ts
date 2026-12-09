@@ -14,6 +14,7 @@ import {
   xpForCompletion,
 } from "@/lib/progress/stats";
 import { dateFromKey, localDateKey } from "@/lib/progress/time";
+import { getAffinityScores, rebuildTopicAffinities } from "@/lib/topics/personalization";
 
 /**
  * Тренировки: создание попытки, ответы, завершение и разбор.
@@ -71,11 +72,11 @@ async function loadCandidates(
     return { candidates: [], topicIds: new Set() };
   }
 
-  const [progressRows, interests, questions] = await Promise.all([
+  const [progressRows, affinityScores, questions] = await Promise.all([
     prisma.questionProgress.findMany({
       where: { userId, questionId: { in: questionIds } },
     }),
-    prisma.userInterest.findMany({ where: { userId }, select: { topicId: true } }),
+    getAffinityScores(userId),
     prisma.question.findMany({
       // Статус проверяем ещё раз: вопрос мог уйти в архив между выборкой
       // состава выпуска и созданием попытки.
@@ -85,7 +86,6 @@ async function loadCandidates(
   ]);
 
   const progressByQuestion = new Map(progressRows.map((row) => [row.questionId, row]));
-  const interestTopics = new Set(interests.map((row) => row.topicId));
   const topicIds = new Set(questions.map((question) => question.topicId));
 
   const candidates = questions.map((question) => {
@@ -98,7 +98,7 @@ async function loadCandidates(
       masteryLevel: progress?.masteryLevel ?? 0,
       nextReviewAt: progress?.nextReviewAt ?? null,
       lastSeenAt: progress?.lastSeenAt ?? null,
-      interestWeight: interestTopics.has(question.topicId) ? 1 : 0,
+      interestWeight: affinityScores.get(question.topicId) ?? 0,
     };
   });
 
@@ -165,6 +165,9 @@ export async function createAttemptRecord(
       },
       update: { totalAttempts: { increment: 1 } },
     });
+
+    // Начатая тема — слабый сигнал интереса (LRN-04).
+    await rebuildTopicAffinities(tx, input.userId);
 
     return { id: created.id, questionCount };
   });
@@ -935,6 +938,9 @@ export async function finishAttempt(attemptId: string, userId: string): Promise<
       attempt.answers.map((answer) => answer.question.topicId),
       now,
     );
+
+    // Завершённый тест — сильный сигнал: качество ответов уже посчитано.
+    await rebuildTopicAffinities(tx, userId);
   });
 
   const result = await getAttemptResult(attemptId, userId);
@@ -972,6 +978,8 @@ export async function abandonAttempt(attemptId: string, userId: string): Promise
       attempt.answers.map((answer) => answer.question.topicId),
       now,
     );
+
+    await rebuildTopicAffinities(tx, userId);
   });
 
   const result = await getAttemptResult(attemptId, userId);

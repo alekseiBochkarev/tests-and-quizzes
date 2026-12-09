@@ -12,7 +12,7 @@
 | [`docs/02-tz.md`](docs/02-tz.md)                                               | Верхнеуровневое ТЗ: цели, аудитория, границы MVP, функциональные требования, контент-модель, архитектура, данные, API, NFR, этапы, риски.                 |
 | [`docs/03-progress-model.md`](docs/03-progress-model.md)                       | Детальная модель прогресса: освоение по вопросам, прогресс по темам, баллы/уровень знатока/серия дней, дипломы, формулы, экраны статистики, edge cases.   |
 | [`docs/04-audience-55plus.md`](docs/04-audience-55plus.md)                     | Поправка на реальную аудиторию: 74% старше 45, ядро 55+. UX, тексты, контент, авторизация, каналы, метрики.                                               |
-| [`docs/05-learning-experience.md`](docs/05-learning-experience.md)             | Учебный контур Sprint 2: каталог, интересы, тренировки, mastery, рекомендации, API, критерии приёмки.                                                     |
+| [`docs/05-learning-experience.md`](docs/05-learning-experience.md)             | Учебный контур Sprint 2: каталог, темы по занятиям, тренировки, mastery, рекомендации, API, критерии приёмки.                                             |
 | [`docs/sprint-1-notes.md`](docs/sprint-1-notes.md)                             | Журнал решений Sprint 1: расхождения с ТЗ, отложенные пункты, известные ограничения.                                                                      |
 | [`docs/sprint-2-notes.md`](docs/sprint-2-notes.md)                             | Журнал решений Sprint 2: что сделано, отклонения от плана, ограничения.                                                                                   |
 | [`docs/tasks/02-learning-experience.md`](docs/tasks/02-learning-experience.md) | Задача Sprint 2: объём, модель данных, backend, UI, acceptance criteria, DoD.                                                                             |
@@ -32,6 +32,7 @@
 | [`docs/tasks/16-guest-mode.md`](docs/tasks/16-guest-mode.md)                   | GST-01/GST-02: гостевой режим без входа, лимит 3/24 ч, cookie `quiz_guest_id`, транзакционный перенос прогресса, CTA и тесты.                            |
 | [`docs/tasks/17-review-intervals.md`](docs/tasks/17-review-intervals.md)       | LRN-03: интервалы повторения 35/60/90 у освоенных вопросов, поле `reviewStage`, сброс ошибкой, merge и миграция.                                         |
 | [`docs/tasks/18-email-change.md`](docs/tasks/18-email-change.md)               | ACC-02: смена почты — письмо на новый адрес, подтверждение, уведомление на старый, инвалидация сессий и защита от захвата.                                |
+| [`docs/tasks/19-topic-personalization.md`](docs/tasks/19-topic-personalization.md) | LRN-04: темы по занятиям вместо выбора интересов, `TopicAffinity`, «Мои темы», тумблер и сброс; план LRN-07 по форматам вопросов.                        |
 | [`docs/ops/staging.md`](docs/ops/staging.md)                                   | OPS-01: staging-стенд на Docker Compose — HTTPS, basic auth, Mailpit, миграции, контент, smoke-проверка, обновление и откат.                              |
 | [`docs/design/theme-image-prompts.md`](docs/design/theme-image-prompts.md)     | VIS-02: промты сцен на 16 тем, негативы, чек-лист приёмки, производные, журнал замеров и подключение картинок.                                           |
 

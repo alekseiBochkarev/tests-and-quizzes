@@ -5,6 +5,7 @@ import type { Prisma } from "@/lib/generated/prisma/client";
 import { levelForXp } from "@/lib/progress/level";
 import { mergeReviewStage } from "@/lib/progress/mastery";
 import { isBetterProgress, summarizeActivity } from "@/lib/guest/rules";
+import { rebuildTopicAffinities } from "@/lib/topics/personalization";
 
 /**
  * Перенос прогресса гостя на аккаунт (GST-02).
@@ -170,27 +171,6 @@ async function mergeDailyActivity(
   }
 }
 
-async function mergeInterests(
-  tx: Prisma.TransactionClient,
-  guestId: string,
-  userId: string,
-): Promise<void> {
-  const interests = await tx.userInterest.findMany({ where: { userId: guestId } });
-  if (interests.length === 0) return;
-
-  await tx.userInterest.createMany({
-    data: interests.map((interest) => ({
-      userId,
-      topicId: interest.topicId,
-      weight: interest.weight,
-      source: interest.source,
-      createdAt: interest.createdAt,
-    })),
-    skipDuplicates: true,
-  });
-  await tx.userInterest.deleteMany({ where: { userId: guestId } });
-}
-
 export async function mergeGuestProgress(
   guestId: string,
   userId: string,
@@ -237,8 +217,11 @@ export async function mergeGuestProgress(
     }
 
     await mergeDailyActivity(tx, guestId, userId);
-    await mergeInterests(tx, guestId, userId);
     await recomputeUserStats(tx, userId);
+
+    // Интересы не переносим строками, а пересчитываем по уже перенесённым
+    // попыткам: агрегат гостя мог устареть, а история — источник правды.
+    await rebuildTopicAffinities(tx, userId);
 
     // Гость больше не нужен: остатки (согласия и т. п.) удаляются каскадом.
     await tx.user.delete({ where: { id: guestId } });

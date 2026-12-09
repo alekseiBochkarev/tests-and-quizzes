@@ -16,7 +16,7 @@ export type AccountExportProfile = {
   timezone: string;
   createdAt: Date;
   emailVerifiedAt: Date | null;
-  interestsSetAt: Date | null;
+  topicPersonalization: boolean;
 };
 
 export type AccountExportConsent = {
@@ -28,10 +28,12 @@ export type AccountExportConsent = {
   createdAt: Date;
 };
 
-export type AccountExportInterest = {
+export type AccountExportTopicAffinity = {
   weight: number;
-  source: string;
-  createdAt: Date;
+  signalCount: number;
+  signals: unknown;
+  lastSignalAt: Date;
+  updatedAt: Date;
   topic: { slug: string; title: string; category: { title: string } };
 };
 
@@ -110,7 +112,7 @@ export type AccountExportDailyActivity = {
 export type AccountExportSource = {
   profile: AccountExportProfile;
   consents: AccountExportConsent[];
-  interests: AccountExportInterest[];
+  topicAffinities: AccountExportTopicAffinity[];
   attempts: AccountExportAttempt[];
   questionProgress: AccountExportQuestionProgress[];
   topicProgress: AccountExportTopicProgress[];
@@ -120,15 +122,19 @@ export type AccountExportSource = {
 
 export type AccountExportPayload = {
   format: "testy-account-export";
-  version: 1;
+  version: 2;
   exportedAt: string;
-  profile: Omit<AccountExportProfile, "createdAt" | "emailVerifiedAt" | "interestsSetAt"> & {
+  profile: Omit<AccountExportProfile, "createdAt" | "emailVerifiedAt"> & {
     createdAt: string;
     emailVerifiedAt: string | null;
-    interestsSetAt: string | null;
   };
   consents: Array<Omit<AccountExportConsent, "createdAt"> & { createdAt: string }>;
-  interests: Array<Omit<AccountExportInterest, "createdAt"> & { createdAt: string }>;
+  topicAffinities: Array<
+    Omit<AccountExportTopicAffinity, "lastSignalAt" | "updatedAt"> & {
+      lastSignalAt: string;
+      updatedAt: string;
+    }
+  >;
   attempts: Array<
     Omit<AccountExportAttempt, "startedAt" | "finishedAt" | "answers"> & {
       startedAt: string;
@@ -164,21 +170,21 @@ export function buildAccountExport(
 ): AccountExportPayload {
   return {
     format: "testy-account-export",
-    version: 1,
+    version: 2,
     exportedAt: iso(exportedAt),
     profile: {
       ...source.profile,
       createdAt: iso(source.profile.createdAt),
       emailVerifiedAt: isoOrNull(source.profile.emailVerifiedAt),
-      interestsSetAt: isoOrNull(source.profile.interestsSetAt),
     },
     consents: source.consents.map((consent) => ({
       ...consent,
       createdAt: iso(consent.createdAt),
     })),
-    interests: source.interests.map((interest) => ({
-      ...interest,
-      createdAt: iso(interest.createdAt),
+    topicAffinities: source.topicAffinities.map((affinity) => ({
+      ...affinity,
+      lastSignalAt: iso(affinity.lastSignalAt),
+      updatedAt: iso(affinity.updatedAt),
     })),
     attempts: source.attempts.map((attempt) => ({
       ...attempt,

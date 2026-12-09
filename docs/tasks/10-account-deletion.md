@@ -67,7 +67,8 @@
 | `email` / `emailNormalized` | `deleted-<id>@deleted.invalid` |
 | `passwordHash` | `null` |
 | `name`, `avatarUrl` | `null` |
-| `emailVerifiedAt`, `interestsSetAt` | `null` |
+| `emailVerifiedAt` | `null` |
+| `topicPersonalization` | `false` |
 | `lastLoginAt`, `lockedUntil` | `null` |
 | `failedLoginCount` | `0` |
 | `role` | `USER` |
@@ -82,7 +83,8 @@
 
 - `AuthIdentity` — внешние идентификаторы входа;
 - `EmailToken` — ссылки подтверждения и сброса пароля;
-- `UserInterest` — персональные предпочтения.
+- `TopicAffinity` — вычисленные персональные предпочтения (LRN-04;
+  заменили `UserInterest`).
 
 ### 3.3. Что остаётся
 

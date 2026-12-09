@@ -28,7 +28,7 @@ export function questionLevelLabel(level: number): string {
 }
 
 export const RECOMMENDATION_REASONS: Record<string, string> = {
-  interest: "По вашим интересам",
+  interest: "По вашим темам",
   review: "Пора повторить",
   new: "Новое для вас",
   weak: "Стоит подтянуть",

@@ -20,14 +20,14 @@ export async function loadAccountExportSource(
       timezone: true,
       createdAt: true,
       emailVerifiedAt: true,
-      interestsSetAt: true,
+      topicPersonalization: true,
       deletedAt: true,
     },
   });
 
   if (!profile || profile.deletedAt !== null) return null;
 
-  const [consents, interests, attempts, questionProgress, topicProgress, stats, dailyActivity] =
+  const [consents, topicAffinities, attempts, questionProgress, topicProgress, stats, dailyActivity] =
     await Promise.all([
       prisma.consent.findMany({
         where: { userId },
@@ -41,13 +41,15 @@ export async function loadAccountExportSource(
           createdAt: true,
         },
       }),
-      prisma.userInterest.findMany({
+      prisma.topicAffinity.findMany({
         where: { userId },
-        orderBy: { createdAt: "asc" },
+        orderBy: { weight: "desc" },
         select: {
           weight: true,
-          source: true,
-          createdAt: true,
+          signalCount: true,
+          signals: true,
+          lastSignalAt: true,
+          updatedAt: true,
           topic: {
             select: {
               slug: true,
@@ -159,13 +161,13 @@ export async function loadAccountExportSource(
     timezone: profile.timezone,
     createdAt: profile.createdAt,
     emailVerifiedAt: profile.emailVerifiedAt,
-    interestsSetAt: profile.interestsSetAt,
+    topicPersonalization: profile.topicPersonalization,
   };
 
   return {
     profile: profileData,
     consents,
-    interests,
+    topicAffinities,
     attempts,
     questionProgress,
     topicProgress,

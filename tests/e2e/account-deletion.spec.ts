@@ -28,14 +28,17 @@ test.describe("Данные и аккаунт", () => {
       profile: Record<string, unknown>;
       attempts: unknown[];
       consents: unknown[];
+      topicAffinities: unknown[];
     };
 
     expect(payload.format).toBe("testy-account-export");
-    expect(payload.version).toBe(1);
+    expect(payload.version).toBe(2);
     expect(payload.profile.email).toBe(email);
     expect(payload.profile).not.toHaveProperty("passwordHash");
     expect(Array.isArray(payload.attempts)).toBe(true);
     expect(Array.isArray(payload.consents)).toBe(true);
+    expect(Array.isArray(payload.topicAffinities)).toBe(true);
+    expect(payload).not.toHaveProperty("interests");
 
     const csvResponse = await page.request.get("/api/v1/me/export?format=csv");
     expect(csvResponse.status()).toBe(200);
