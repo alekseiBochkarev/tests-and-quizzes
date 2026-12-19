@@ -9,7 +9,8 @@
 #   1. проверяет, что дамп не пустой и читается pg_restore;
 #   2. останавливает app, чтобы никто не писал в базу;
 #   3. пересоздаёт объекты схемы из дампа (pg_restore --clean --if-exists);
-#   4. запускает app и ждёт статус healthy.
+#   4. применяет миграции (migrate deploy) — дамп мог быть снят до новой миграции;
+#   5. запускает app и ждёт статус healthy.
 #
 # ВНИМАНИЕ: данные, появившиеся после снятия дампа, будут потеряны.
 # Перед восстановлением полезно снять свежий бэкап текущего состояния.
@@ -62,6 +63,9 @@ echo "Восстанавливаю базу из $DUMP_FILE…"
 compose exec -T db sh -c \
   'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges --exit-on-error' \
   < "$DUMP_FILE"
+
+echo "Применяю миграции…"
+compose run --rm --no-deps migrate
 
 echo "Запускаю app…"
 compose up -d app

@@ -65,26 +65,38 @@ const userSelect = {
   deletedAt: true,
 } as const;
 
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+/**
+ * Версия без перехвата ошибок БД: для API-роутов, где недоступность базы
+ * должна вернуть 503, а не маскироваться под «гость/не вошёл».
+ */
+export async function getCurrentUserStrict(): Promise<CurrentUser | null> {
   const session = await readSession();
 
+  if (session) {
+    const user = await prisma.user.findUnique({
+      where: { id: session.userId },
+      select: userSelect,
+    });
+    if (!user || user.deletedAt !== null) return null;
+    if (user.sessionEpoch !== session.epoch) return null;
+    return toCurrentUser(user);
+  }
+
+  const guestId = await readGuestId();
+  if (!guestId) return null;
+
+  const guest = await prisma.user.findUnique({ where: { id: guestId }, select: userSelect });
+  if (!guest || guest.deletedAt !== null || !guest.isGuest) return null;
+  return toCurrentUser(guest);
+}
+
+/**
+ * Безопасное чтение для страниц и шапки: при недоступной БД возвращает null.
+ * API-роутам нужен `getCurrentUserStrict` (см. `requireApiUser`).
+ */
+export async function getCurrentUser(): Promise<CurrentUser | null> {
   try {
-    if (session) {
-      const user = await prisma.user.findUnique({
-        where: { id: session.userId },
-        select: userSelect,
-      });
-      if (!user || user.deletedAt !== null) return null;
-      if (user.sessionEpoch !== session.epoch) return null;
-      return toCurrentUser(user);
-    }
-
-    const guestId = await readGuestId();
-    if (!guestId) return null;
-
-    const guest = await prisma.user.findUnique({ where: { id: guestId }, select: userSelect });
-    if (!guest || guest.deletedAt !== null || !guest.isGuest) return null;
-    return toCurrentUser(guest);
+    return await getCurrentUserStrict();
   } catch {
     return null;
   }

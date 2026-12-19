@@ -89,7 +89,7 @@
 - админка `/admin`: роли `USER`/`EDITOR`/`ADMIN`, серверная проверка доступа и навигация; ссылка в шапке видна только сотрудникам;
 - управление контентом: создание и редактирование тем и вопросов, публикация, архив, версионирование опубликованных вопросов, импорт JSON в выбранную тему с предпросмотром;
 - cookie-баннер в потоке страницы: только необходимые cookie работают всегда, аналитика и реклама включаются только с согласия; выбор хранится 180 дней, для вошедших пишется в `Consent`; отзыв согласия — на `/legal/cookies`;
-- юридические страницы `/legal/terms`, `/legal/privacy`, `/legal/cookies`: полноценные тексты, реквизиты оператора из env, пометка «Черновик» только для версий со словом `draft`; в production черновики, заглушка оператора и `@example.*` запрещены валидацией env;
+- юридические страницы `/legal/terms`, `/legal/privacy`, `/legal/cookies`: полноценные тексты, реквизиты оператора из env, пометка «Черновик» только для версий со словом `draft`; в production черновики, заглушки и шаблоны реквизитов, `@example.*` и шаблонные секреты/домены запрещены валидацией env;
 - «Данные и аккаунт»: выгрузка профиля, согласий, наблюдений по темам, попыток, ответов и прогресса в JSON, история тренировок в CSV; удаление аккаунта через отдельную страницу с паролем и словом `УДАЛИТЬ` — данные анонимизируются, статистика остаётся обезличенной;
 - выдача роли по email через CLI `npm run user:role`; публичного endpoint смены роли нет;
 - результат `/attempts/[id]/result`: счёт, процент, разбивка по темам, разбор ошибок, повторение;
@@ -99,10 +99,10 @@
 - прерывание тренировки с подтверждением: ответы и баллы сохраняются, попытка становится `ABANDONED`;
 - интерфейс под 45+/55+: три шага размера текста (18/20/22 px), кнопки ≥ 56 px, skip-link, видимый фокус, юридические страницы;
 - dev-mailbox `/_dev/mailbox` (только при `APP_ENV != production`), `/api/health`, `robots.txt` и `sitemap.xml`, security-заголовки в `proxy.ts`;
-- production-контур OPS-02: `docker-compose.prod.yml`, Caddy с HTTPS без basic auth и `noindex`, SMTP, ротация Docker-логов; скрипты бэкапа и восстановления БД, очистка устаревших гостей `npm run guests:cleanup`, гостевой smoke `npm run smoke:prod`;
+- production-контур OPS-02: `docker-compose.prod.yml`, Caddy с HTTPS без basic auth и без `noindex`, SMTP, ротация Docker-логов; скрипты бэкапа и восстановления БД (восстановление применяет миграции до старта приложения), очистка устаревших гостей `npm run guests:cleanup`, гостевой smoke `npm run smoke:prod`;
 - unit-тесты прогресса, auth, env и legal, Playwright e2e и axe, workflow GitHub Actions с проверкой compose staging и production.
 
-Что дальше: развернуть staging (OPS-01) и production (OPS-02) на сервере, закрыть внешние условия публикации (реквизиты оператора и утверждённые юридические тексты, SMTP/SPF/DKIM/DMARC, права на «Гарри Поттер», независимый факт-чек), провести юзабилити-сессии 55+ (QA-04) и интеграционные тесты с БД (QA-01), затем редакционный workflow (CNT-05), достижения и дипломы (GRW-02/GRW-03), admin/import v2 для «Угадайте слово». Реальные выпуски уже собраны: восемь тем × три выпуска по 12 вопросов; «Гарри Поттер» ждёт подтверждения прав.
+Что дальше: развернуть staging (OPS-01) и production (OPS-02) на сервере, закрыть внешние условия публикации (сервер и бэкапы в РФ, домен и DNS, реквизиты оператора и утверждённые юридические тексты, SMTP/SPF/DKIM/DMARC, права на «Гарри Поттер», независимый факт-чек, уведомление Роскомнадзора при необходимости), провести юзабилити-сессии 55+ (QA-04) и интеграционные тесты с БД (QA-01), затем редакционный workflow (CNT-05), достижения и дипломы (GRW-02/GRW-03), admin/import v2 для «Угадайте слово». Реальные выпуски уже собраны: восемь тем × три выпуска по 12 вопросов; «Гарри Поттер» ждёт подтверждения прав.
 
 ## Быстрый старт (≤ 10 минут)
 
@@ -145,10 +145,10 @@ VPS через Docker Compose: PostgreSQL 16, standalone-образ прилож
 
 ```bash
 cp .env.staging.example .env.staging      # заполнить домен, пароль, секреты
-docker compose --env-file .env.staging -f docker-compose.staging.yml build
+docker compose --env-file .env.staging -f docker-compose.staging.yml --profile content build
 docker compose --env-file .env.staging -f docker-compose.staging.yml up -d db mailpit
 docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm migrate
-docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm content
+docker compose --env-file .env.staging -f docker-compose.staging.yml --profile content run --rm content
 docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app caddy
 ```
 
@@ -159,34 +159,37 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app c
 ## Production
 
 Боевой контур собирается `docker-compose.prod.yml`: PostgreSQL 16, standalone-образ
-приложения, Caddy с автоматическим HTTPS без basic auth и `noindex`, реальный
+приложения, Caddy с автоматическим HTTPS без basic auth и без `noindex`, реальный
 SMTP вместо Mailpit, ротация Docker-логов. Бэкапы и очистка гостей запускаются
 с хоста по cron. Приложение не стартует с черновиками юридических документов,
-заглушкой оператора или `@example.*` в контакте, а также с `MAIL_TRANSPORT=log`.
+заглушками или шаблонами реквизитов (включая `@example.*`), шаблонными секретами и
+доменами, а также с `MAIL_TRANSPORT=log`.
 
 ```bash
 cp .env.production.example .env.production && chmod 600 .env.production
 # заполнить домен, секреты, SMTP и реквизиты оператора
-docker compose --env-file .env.production -f docker-compose.prod.yml build
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content build
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d db
 docker compose --env-file .env.production -f docker-compose.prod.yml run --rm migrate
-docker compose --env-file .env.production -f docker-compose.prod.yml run --rm content
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content run --rm content
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d app caddy
 
 bash scripts/ops/backup-db.sh
 npm run smoke:prod -- --url https://<домен>
 ```
 
-Перед публикацией обязательны внешние условия: реальные реквизиты оператора и
-утверждённые версии юридических документов, настроенные SPF/DKIM/DMARC у
-почтового провайдера, права на «Гарри Поттер» (по умолчанию `INCLUDE_HP`
-выключен) и независимое подтверждение факт-чека. Полная инструкция: первый
-запуск, почта, бэкапы и восстановление, очистка гостей, обновление и откат,
-юридический чек-лист, типичные проблемы — [`docs/ops/production.md`](docs/ops/production.md).
+Перед публикацией обязательны внешние условия: сервер и резервные копии в РФ,
+боевой домен с настроенным DNS, реальные реквизиты оператора и утверждённые
+версии юридических документов, настроенные SPF/DKIM/DMARC у почтового провайдера,
+права на «Гарри Поттер» (по умолчанию `INCLUDE_HP` выключен), независимое
+подтверждение факт-чека и уведомление Роскомнадзора об обработке ПДн при
+необходимости. Полная инструкция: первый запуск, почта, бэкапы и восстановление,
+очистка гостей, обновление и откат, юридический чек-лист, типичные проблемы —
+[`docs/ops/production.md`](docs/ops/production.md).
 
 ## Переменные окружения
 
-Все переменные валидируются Zod в `lib/env.ts` при старте; при отсутствии `DATABASE_URL` или `AUTH_SECRET` приложение падает с понятным сообщением.
+Все переменные валидируются Zod в `lib/env.ts` при старте; при отсутствии `DATABASE_URL` или `AUTH_SECRET` приложение падает с понятным сообщением. При `MAIL_TRANSPORT=smtp` обязателен `SMTP_HOST`; при `APP_ENV=production` дополнительно отклоняются шаблонные значения из `.env.production.example` (секреты, нули в пароле БД, `example.*`, `your-domain`, заглушки реквизитов), требуется `https://` в `APP_URL` и версии документов без `draft`.
 
 | Переменная                                                                | Обязательна | Назначение                                                                                                                                                  |
 | ------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -205,7 +208,7 @@ npm run smoke:prod -- --url https://<домен>
 | `AUTH_RL_*`                                                               | нет         | Лимиты register/login/resend/forgot/reset/change-password/guest-create по email, IP и пользователю (см. `.env.example`).                                    |
 | `GUEST_ATTEMPTS_PER_24H`                                                  | нет         | Сколько тренировок можно начать без аккаунта за 24 часа. По умолчанию 3.                                                                                   |
 | `GUEST_COOKIE_TTL_DAYS`                                                   | нет         | Срок cookie гостя `quiz_guest_id`, по умолчанию 30 дней.                                                                                                    |
-| `LEGAL_OPERATOR_NAME` / `LEGAL_OPERATOR_ADDRESS` / `LEGAL_CONTACT_EMAIL`   | для prod    | Реквизиты оператора персональных данных на юридических страницах. В production заглушка оператора и `@example.com`/`@example.ru` запрещены.                  |
+| `LEGAL_OPERATOR_NAME` / `LEGAL_OPERATOR_ADDRESS` / `LEGAL_CONTACT_EMAIL`   | для prod    | Реквизиты оператора персональных данных на юридических страницах. В production запрещены заглушки и шаблоны (`Владелец сайта`, `Иванов Иван Иванович`, `staging`, `Примерная`, `000000`, `replace-me`) и адреса `@example.*`/`your-domain`. |
 | `LEGAL_TERMS_VERSION` / `LEGAL_PRIVACY_VERSION` / `LEGAL_COOKIES_VERSION` | нет         | Версии документов, которые фиксируются в согласиях. В production версии со словом `draft` запрещены; после правки текста версию поднимают. Смена `LEGAL_COOKIES_VERSION` заставляет спросить cookie-согласие заново. |
 | `MAIL_TRANSPORT`                                                          | нет         | `log` — письма в `logs/dev-mail.log` и `/_dev/mailbox`; `smtp` — реальная отправка. `log` запрещён при `APP_ENV=production`.                                |
 | `MAIL_FROM`                                                               | нет         | Имя и адрес отправителя. В production домен адреса должен иметь SPF/DKIM/DMARC.                                                                             |
@@ -359,7 +362,7 @@ Same-origin, Zod, rate-limit 60/час на пользователя и IP, от
 Удаление — анонимизация, а не физическое стирание: email заменяется на
 `deleted-<id>@deleted.invalid`, пароль, имя, аватар и подтверждение почты
 обнуляются, `sessionEpoch` растёт и все сессии закрываются. `AuthIdentity`,
-`EmailToken` и `UserInterest` удаляются, у `Consent` обнуляются IP и
+`EmailToken` и `TopicAffinity` удаляются, у `Consent` обнуляются IP и
 User-Agent. Попытки, ответы, прогресс и агрегированная статистика остаются
 обезличенными (§9.4 ТЗ). Событие `account.deleted` пишется в `AuditLog` без
 персональных данных.
@@ -463,7 +466,7 @@ proxy.ts             # security-заголовки, CSP, HSTS в production
 ## Тесты и CI
 
 - **Unit (Vitest 3):** пароли, токены, сессионная cookie, rate-limit, Origin/CSRF, `safeNext`, валидация env (включая production-запреты ACC-04), юридические версии, mastery, интервалы 35/60/90, выбор вопросов, рекомендации, XP/уровень, серия, агрегаты тем, правила гостевого лимита и merge прогресса, темы по занятиям, формат «Угадайте слово» (нормализация, подсказки, баллы), роли и видимость разделов админки, адрес темы (транслитерация), правила сравнения вопросов, Zod-схемы контента и план импорта в админке, сериализация cookie-согласия и записи аудита, формат экспорта аккаунта и CSV, правила подтверждения удаления, подписи теста, HMAC-токен и тексты шаринга.
-- **E2E (Playwright 1.65):** регистрация → dev-mailbox → verify → вход → `/account`, ошибки входа, защита `/account` и выход, размер текста, axe на `/`, `/login`, `/register`, `/tests`, `/tests/history`, гостевая тренировка без входа и перенос прогресса после регистрации, темы по занятиям и «Мои темы» → тренировка на 10 вопросов → результат → «Мои результаты», «Угадайте слово» с подсказками, готовый выпуск, «Тест дня» с повторным стартом и бонусом, прерывание и продолжение тренировки, смена email с подтверждением, доступ в `/admin` для гостя, пользователя, редактора и администратора, создание темы и вопроса с публикацией и версионированием, импорт JSON с предпросмотром, `401`/`404` на админских API, cookie-баннер: отказ, настройки и повторное открытие с Cookie-политики, экспорт JSON/CSV и удаление аккаунта с проверкой пароля и закрытием сессии, шаринг результата: ссылка открывается без входа, только итог, OG-карточка, `noindex`, подделанный токен и прерванная тренировка.
+- **E2E (Playwright 1.65):** регистрация → dev-mailbox → verify → вход → `/account`, ошибки входа, защита `/account` и выход, размер текста, axe на `/`, `/login`, `/register`, `/tests`, `/tests/history`, гостевая тренировка без входа и перенос прогресса после регистрации, темы по занятиям и «Мои темы» → тренировка на 10 вопросов → результат → «Мои результаты», «Угадайте слово» с подсказками, готовый выпуск, «Тест дня» с повторным стартом и бонусом, прерывание и продолжение тренировки, смена email с подтверждением, доступ в `/admin` для гостя, пользователя, редактора и администратора, создание темы и вопроса с публикацией и версионированием, выбор оформления темы в админке, импорт JSON с предпросмотром, `401`/`404` на админских API, оформление тем и axe тем, cookie-баннер: отказ, настройки и повторное открытие с Cookie-политики, экспорт JSON/CSV и удаление аккаунта с проверкой пароля и закрытием сессии, шаринг результата: ссылка открывается без входа, только итог, OG-карточка, `noindex`, подделанный токен и прерванная тренировка.
 - **CI (`.github/workflows/ci.yml`):** `npm ci` → `db:generate` → lint → typecheck → unit → `db:deploy` → `db:seed` → build → e2e на сервисе `postgres:16` с БД `quiz_test`, плюс проверка `docker compose config` для staging и production. Секреты не требуются.
 
 ## Фактические версии

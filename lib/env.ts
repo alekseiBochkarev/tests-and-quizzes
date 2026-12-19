@@ -108,7 +108,7 @@ const envSchema = z
     LEGAL_COOKIES_VERSION: z.string().min(1).default("2026-11-24-draft"),
 
     MAIL_TRANSPORT: z.enum(MAIL_TRANSPORTS).default("log"),
-    MAIL_FROM: z.string().min(1).default("Тесты и квизы <no-reply@localhost>"),
+    MAIL_FROM: z.string().min(1).default("Тесты <no-reply@localhost>"),
     SMTP_HOST: z.string().optional(),
     SMTP_PORT: positiveInt(587, 65_535),
     SMTP_SECURE: envBoolean(false),
@@ -116,19 +116,24 @@ const envSchema = z
     SMTP_PASSWORD: z.string().optional(),
   })
   .superRefine((value, ctx) => {
+    const fail = (path: string, message: string) =>
+      ctx.addIssue({ code: "custom", path: [path], message });
+
+    // SMTP без сервера бессмыслен в любом окружении.
+    if (value.MAIL_TRANSPORT === "smtp" && !value.SMTP_HOST?.trim()) {
+      fail("SMTP_HOST", "SMTP_HOST: укажите SMTP-сервер при MAIL_TRANSPORT=smtp");
+    }
+
     // §4.6: dev-транспорт писем запрещён в production — иначе письма
     // с токенами подтверждения попадут в файл на боевом сервере.
     if (value.APP_ENV === "production" && value.MAIL_TRANSPORT === "log") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["MAIL_TRANSPORT"],
-        message: "MAIL_TRANSPORT=log запрещён при APP_ENV=production; укажите smtp",
-      });
+      fail("MAIL_TRANSPORT", "MAIL_TRANSPORT=log запрещён при APP_ENV=production; укажите smtp");
     }
 
-    // ACC-04: нельзя опубликовать черновики юридических документов или
-    // оставить тестовые реквизиты оператора. Проверка действует только в
-    // production, чтобы локальная разработка и тесты работали без лишних vars.
+    // ACC-04 и OPS-02: production не должен стартовать с незаменёнными
+    // значениями из шаблонов .env.production.example и docker-compose.
+    // Проверка действует только в production, чтобы локальная разработка и
+    // тесты работали без лишних переменных.
     if (value.APP_ENV === "production") {
       const legalVersions = [
         "LEGAL_TERMS_VERSION",
@@ -138,28 +143,77 @@ const envSchema = z
 
       for (const key of legalVersions) {
         if (/draft/i.test(value[key])) {
-          ctx.addIssue({
-            code: "custom",
-            path: [key],
-            message: `${key}: черновик (draft) запрещён при APP_ENV=production; утвердите текст и укажите версию`,
-          });
+          fail(
+            key,
+            `${key}: черновик (draft) запрещён при APP_ENV=production; утвердите текст и укажите версию`,
+          );
         }
       }
 
-      if (value.LEGAL_OPERATOR_NAME === LEGAL_DEFAULT_OPERATOR_NAME) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["LEGAL_OPERATOR_NAME"],
-          message: "LEGAL_OPERATOR_NAME: укажите владельца сайта (оператора персональных данных)",
-        });
+      if (
+        /replace-me|change-me|your-secret|^(.)\1+$/i.test(value.AUTH_SECRET) ||
+        value.AUTH_SECRET.includes("example")
+      ) {
+        fail("AUTH_SECRET", "AUTH_SECRET: замените шаблонное значение на случайный секрет");
       }
 
-      if (/@example\.(com|ru)$/i.test(value.LEGAL_CONTACT_EMAIL)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["LEGAL_CONTACT_EMAIL"],
-          message: "LEGAL_CONTACT_EMAIL: замените тестовый адрес на рабочий",
-        });
+      const appUrl = new URL(value.APP_URL);
+      const host = appUrl.hostname.toLowerCase();
+      if (appUrl.protocol !== "https:") {
+        fail("APP_URL", "APP_URL: в production нужен https://");
+      }
+      if (
+        host === "example.ru" ||
+        host.endsWith(".example.ru") ||
+        host === "example.com" ||
+        host.includes("your-domain") ||
+        host === "localhost"
+      ) {
+        fail("APP_URL", "APP_URL: укажите боевой домен вместо примера");
+      }
+
+      if (/replace-me|your-password|:0{16,}@/i.test(value.DATABASE_URL)) {
+        fail("DATABASE_URL", "DATABASE_URL: похоже, пароль БД остался из шаблона");
+      }
+
+      if (/replace-me|your-provider|your-domain|example\.(ru|com)\b/i.test(value.SMTP_HOST ?? "")) {
+        fail("SMTP_HOST", "SMTP_HOST: укажите реальный SMTP-сервер");
+      }
+
+      if (
+        !/@/.test(value.MAIL_FROM) ||
+        /localhost|your-domain|replace-me|@example\.(com|ru)\b/i.test(value.MAIL_FROM)
+      ) {
+        fail("MAIL_FROM", "MAIL_FROM: укажите реальный адрес отправителя на домене сайта");
+      }
+
+      if (
+        value.LEGAL_OPERATOR_NAME === LEGAL_DEFAULT_OPERATOR_NAME ||
+        /владелец сайта|staging|замените|replace-me|иванов иван иванович/i.test(
+          value.LEGAL_OPERATOR_NAME,
+        )
+      ) {
+        fail(
+          "LEGAL_OPERATOR_NAME",
+          "LEGAL_OPERATOR_NAME: укажите владельца сайта (оператора персональных данных)",
+        );
+      }
+
+      if (
+        value.LEGAL_OPERATOR_ADDRESS === LEGAL_DEFAULT_OPERATOR_ADDRESS ||
+        /примерн|000000|замените|replace-me/i.test(value.LEGAL_OPERATOR_ADDRESS)
+      ) {
+        fail(
+          "LEGAL_OPERATOR_ADDRESS",
+          "LEGAL_OPERATOR_ADDRESS: укажите полный почтовый адрес оператора",
+        );
+      }
+
+      if (
+        /@example\.[a-z.]+$/i.test(value.LEGAL_CONTACT_EMAIL) ||
+        /your-domain|замените|replace-me/i.test(value.LEGAL_CONTACT_EMAIL)
+      ) {
+        fail("LEGAL_CONTACT_EMAIL", "LEGAL_CONTACT_EMAIL: замените тестовый адрес на рабочий");
       }
     }
   });

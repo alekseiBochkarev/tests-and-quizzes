@@ -1,3 +1,5 @@
+import { pluralize } from "@/lib/ui/text";
+
 /**
  * Чистые правила гостевого режима (GST-01/GST-02).
  *
@@ -132,4 +134,10 @@ export function summarizeActivity(rows: ActivitySnapshot[]): ActivityTotals {
 
 export function guestLimitReached(count: number, limit: number): boolean {
   return limit > 0 && count >= limit;
+}
+
+/** Текст лимита. Склонение учитывает настраиваемое значение. */
+export function guestLimitMessage(limit: number): string {
+  const tests = pluralize(limit, ["тест", "теста", "тестов"]);
+  return `Без аккаунта доступно ${limit} ${tests} в сутки. Сохраните результаты, чтобы продолжать без ограничений.`;
 }

@@ -290,14 +290,23 @@ export function buildChangeEmailEmail(params: { to: string; token: string }): Ma
   };
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function wrapNoticeHtml(params: { heading: string; intro: string; footer: string }): string {
   return [
     '<!doctype html><html lang="ru"><body style="margin:0;padding:24px;background:#f6f4ef;',
     'font-family:Arial,sans-serif;color:#1b1f24;">',
     '<div style="max-width:560px;margin:0 auto;background:#ffffff;padding:28px;border-radius:16px;">',
-    `<h1 style="font-size:24px;line-height:1.3;margin:0 0 16px;">${params.heading}</h1>`,
-    `<p style="font-size:18px;line-height:1.6;margin:0 0 16px;">${params.intro}</p>`,
-    `<p style="font-size:16px;line-height:1.6;color:#4a525c;margin:0;">${params.footer}</p>`,
+    `<h1 style="font-size:24px;line-height:1.3;margin:0 0 16px;">${escapeHtml(params.heading)}</h1>`,
+    `<p style="font-size:18px;line-height:1.6;margin:0 0 16px;">${escapeHtml(params.intro)}</p>`,
+    `<p style="font-size:16px;line-height:1.6;color:#4a525c;margin:0;">${escapeHtml(params.footer)}</p>`,
     "</div></body></html>",
   ].join("");
 }

@@ -1,4 +1,4 @@
-import { getCurrentUser, type CurrentUser } from "@/lib/auth/currentUser";
+import { getCurrentUserStrict, type CurrentUser } from "@/lib/auth/currentUser";
 import { isStaffRole } from "@/lib/auth/roles";
 import { handleRouteError } from "@/lib/auth/api";
 import { formatValidationError } from "@/lib/auth/schemas";
@@ -22,7 +22,12 @@ type StaffApiResult =
 export const ADMIN_IMPORT_MAX_BYTES = 1024 * 1024;
 
 export async function requireStaffApi(requestId: string): Promise<StaffApiResult> {
-  const user = await getCurrentUser();
+  let user: CurrentUser | null;
+  try {
+    user = await getCurrentUserStrict();
+  } catch (error) {
+    return { ok: false, response: handleRouteError(error, requestId, "admin") };
+  }
   if (!user) {
     return {
       ok: false,

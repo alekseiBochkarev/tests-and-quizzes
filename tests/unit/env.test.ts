@@ -11,8 +11,10 @@ const MINIMAL = {
 const PRODUCTION = {
   ...MINIMAL,
   APP_ENV: "production",
+  APP_URL: "https://tests.example.org",
   MAIL_TRANSPORT: "smtp",
   SMTP_HOST: "smtp.example.org",
+  MAIL_FROM: "Тесты <no-reply@tests.example.org>",
   LEGAL_OPERATOR_NAME: "ИП Иванова Мария Петровна",
   LEGAL_OPERATOR_ADDRESS: "г. Москва",
   LEGAL_CONTACT_EMAIL: "support@tests.example.org",
@@ -97,6 +99,49 @@ describe("validateEnv", () => {
     expect(() =>
       validateEnv({ ...PRODUCTION, LEGAL_OPERATOR_NAME: "Владелец сайта «Тесты»" }),
     ).toThrow(/LEGAL_OPERATOR_NAME/);
+  });
+
+  it("запрещает шаблонные секреты и адреса из .env.production.example", () => {
+    expect(() =>
+      validateEnv({ ...PRODUCTION, AUTH_SECRET: "replace-me-with-32-bytes-of-base64" }),
+    ).toThrow(/AUTH_SECRET/);
+    expect(() =>
+      validateEnv({ ...PRODUCTION, DATABASE_URL: `postgresql://quiz:${"0".repeat(48)}@db:5432/quiz` }),
+    ).toThrow(/DATABASE_URL/);
+    expect(() => validateEnv({ ...PRODUCTION, APP_URL: "https://example.ru" })).toThrow(/APP_URL/);
+    expect(() => validateEnv({ ...PRODUCTION, APP_URL: "http://tests.example.org" })).toThrow(
+      /APP_URL/,
+    );
+    expect(() => validateEnv({ ...PRODUCTION, SMTP_HOST: "smtp.your-provider.ru" })).toThrow(
+      /SMTP_HOST/,
+    );
+    expect(() =>
+      validateEnv({ ...PRODUCTION, MAIL_FROM: "Тесты <no-reply@your-domain.ru>" }),
+    ).toThrow(/MAIL_FROM/);
+  });
+
+  it("запрещает заглушки реквизитов оператора в production", () => {
+    expect(() =>
+      validateEnv({ ...PRODUCTION, LEGAL_OPERATOR_NAME: "ИП Иванов Иван Иванович" }),
+    ).toThrow(/LEGAL_OPERATOR_NAME/);
+    expect(() =>
+      validateEnv({ ...PRODUCTION, LEGAL_OPERATOR_ADDRESS: "Российская Федерация" }),
+    ).toThrow(/LEGAL_OPERATOR_ADDRESS/);
+    expect(() =>
+      validateEnv({
+        ...PRODUCTION,
+        LEGAL_OPERATOR_ADDRESS: "Российская Федерация, 000000, г. Москва, ул. Примерная, д. 1",
+      }),
+    ).toThrow(/LEGAL_OPERATOR_ADDRESS/);
+    expect(() =>
+      validateEnv({ ...PRODUCTION, LEGAL_CONTACT_EMAIL: "user@example.org" }),
+    ).toThrow(/LEGAL_CONTACT_EMAIL/);
+  });
+
+  it("требует SMTP_HOST при MAIL_TRANSPORT=smtp", () => {
+    expect(() =>
+      validateEnv({ ...MINIMAL, MAIL_TRANSPORT: "smtp" }),
+    ).toThrow(/SMTP_HOST/);
   });
 
   it("проверяет формат LEGAL_CONTACT_EMAIL", () => {

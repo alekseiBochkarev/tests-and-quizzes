@@ -1,6 +1,7 @@
 import { env } from "@/lib/env";
 import { prisma } from "@/lib/db";
 import { ContentStatus } from "@/lib/generated/prisma/enums";
+import { isPlayableQuizSize, playableQuizQuestionIds } from "@/lib/quizzes/rules";
 
 /**
  * sitemap.xml для публичного сайта (OPS-02).
@@ -36,7 +37,7 @@ export async function GET() {
   let quizzes: Array<{ slug: string; updatedAt: Date; topic: { slug: string } }> = [];
 
   try {
-    [topics, quizzes] = await Promise.all([
+    const [topicRows, quizRows] = await Promise.all([
       prisma.topic.findMany({
         where: {
           status: ContentStatus.PUBLISHED,
@@ -50,9 +51,30 @@ export async function GET() {
           status: ContentStatus.PUBLISHED,
           topic: { status: ContentStatus.PUBLISHED },
         },
-        select: { slug: true, updatedAt: true, topic: { select: { slug: true } } },
+        select: {
+          slug: true,
+          updatedAt: true,
+          topicId: true,
+          topic: { select: { slug: true } },
+          questions: {
+            orderBy: { order: "asc" },
+            select: {
+              order: true,
+              question: { select: { id: true, topicId: true, status: true } },
+            },
+          },
+        },
       }),
     ]);
+
+    topics = topicRows;
+    // В карту попадают только выпуски, которые реально можно пройти:
+    // после архивации вопроса страница выпуска отдаёт 404.
+    quizzes = quizRows
+      .filter((quiz) =>
+        isPlayableQuizSize(playableQuizQuestionIds(quiz.questions, quiz.topicId).length),
+      )
+      .map((quiz) => ({ slug: quiz.slug, updatedAt: quiz.updatedAt, topic: quiz.topic }));
   } catch {
     // Если база временно недоступна, отдаём хотя бы статические страницы.
   }

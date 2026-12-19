@@ -1,7 +1,6 @@
-import { rateLimited, readJsonBody, rejectCrossOrigin } from "@/lib/auth/api";
-import { getCurrentUser } from "@/lib/auth/currentUser";
+import { rateLimited, readJsonBody, rejectCrossOrigin, requireApiUser } from "@/lib/auth/api";
 import { checkAttemptAnswerRateLimit } from "@/lib/auth/rateLimit";
-import { attemptErrorResponse, unauthorizedResponse } from "@/lib/attempts/http";
+import { attemptErrorResponse } from "@/lib/attempts/http";
 import { answerQuestion } from "@/lib/attempts/service";
 import { fail, ok } from "@/lib/http/json";
 import { getRequestId } from "@/lib/http/requestId";
@@ -31,8 +30,9 @@ export async function POST(request: Request, context: RouteContext) {
   const originError = rejectCrossOrigin(request, requestId);
   if (originError) return originError;
 
-  const user = await getCurrentUser();
-  if (!user) return unauthorizedResponse(requestId);
+  const auth = await requireApiUser(requestId, "attempts.answers");
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
 
   const rateLimit = checkAttemptAnswerRateLimit(user.id);
   if (rateLimit.limited) return rateLimited(requestId, rateLimit.retryAfterSeconds);

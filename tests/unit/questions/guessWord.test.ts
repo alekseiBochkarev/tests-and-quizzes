@@ -72,14 +72,14 @@ describe("parseGuessWordPayload", () => {
     });
   });
 
-  it("ограничивает попытки и подсказки разумными рамками", () => {
+  it("ограничивает попытки и подсказки контрактом формата (2 и 2)", () => {
     expect(parseGuessWordPayload({ attempts: 0, hints: 99 })).toEqual({
       attempts: 1,
-      hints: 5,
+      hints: 2,
       letters: null,
     });
     expect(parseGuessWordPayload({ attempts: 3.7, hints: "1", letters: 9 })).toEqual({
-      attempts: 3,
+      attempts: 2,
       hints: 1,
       letters: 9,
     });
@@ -88,6 +88,11 @@ describe("parseGuessWordPayload", () => {
   it("не показывает нулевую или отрицательную длину", () => {
     expect(parseGuessWordPayload({ letters: 0 }).letters).toBeNull();
     expect(parseGuessWordPayload({ letters: -5 }).letters).toBeNull();
+  });
+
+  it("не превращает строки и булевы в длину слова", () => {
+    expect(parseGuessWordPayload({ letters: "6" }).letters).toBeNull();
+    expect(parseGuessWordPayload({ letters: true }).letters).toBeNull();
   });
 });
 

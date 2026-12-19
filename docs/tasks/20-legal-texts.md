@@ -40,7 +40,7 @@ production не стартует с черновиками и заглушкам
 | Откуда берутся реквизиты оператора | Из env: `LEGAL_OPERATOR_NAME`, `LEGAL_OPERATOR_ADDRESS`, `LEGAL_CONTACT_EMAIL`. В коде — только безопасные значения для local/test |
 | Когда показывается «Черновик» | Только если версия документа содержит `draft` (`isDraftLegalVersion`). В production такие версии запрещены валидацией env |
 | Версии документов | `LEGAL_TERMS_VERSION`, `LEGAL_PRIVACY_VERSION`, `LEGAL_COOKIES_VERSION`; смена версии фиксируется в согласиях, а смена `LEGAL_COOKIES_VERSION` заставляет спросить cookie-согласие заново |
-| Что запрещено в production | `draft` в любой версии; `LEGAL_OPERATOR_NAME`, равный заглушке «Владелец сайта «Тесты»»; `LEGAL_CONTACT_EMAIL` на `@example.com` / `@example.ru` |
+| Что запрещено в production | `draft` в любой версии; заглушки и шаблоны `LEGAL_OPERATOR_NAME` / `LEGAL_OPERATOR_ADDRESS` / `LEGAL_CONTACT_EMAIL` («Владелец сайта», «staging», «Иванов Иван Иванович», «Примерная», `000000`, «ЗАМЕНИТЕ», `replace-me`, `@example.*`, `your-domain`); шаблонные `AUTH_SECRET`, `APP_URL` (не `https://` или `example.*`/`your-domain`/`localhost`), `DATABASE_URL`, `SMTP_HOST`, `MAIL_FROM`; `MAIL_TRANSPORT=log`; при `MAIL_TRANSPORT=smtp` обязателен `SMTP_HOST` |
 | Где проверяется | `lib/env.ts` (`validateEnv`, `APP_ENV=production`); приложение падает при старте с понятным сообщением |
 | Нужна ли миграция | Нет: согласия уже хранят версию документа строкой |
 
@@ -104,9 +104,13 @@ production не стартует с черновиками и заглушкам
 
 - `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 - Unit: `validateEnv` принимает полный production-набор с `smtp` и
-  утверждёнными документами; отклоняет `draft`-версию, заглушку оператора и
-  `@example.*`; проверяет формат `LEGAL_CONTACT_EMAIL`; `isDraftLegalVersion`
-  распознаёт `draft` в любом регистре.
+  утверждёнными документами; отклоняет `draft`-версию, заглушки оператора и
+  реквизитов («Владелец сайта», «Иванов Иван Иванович», «Примерная», `000000`,
+  `@example.*`), шаблонные секреты и адреса из `.env.production.example`
+  (`replace-me`, `your-provider`, `your-domain`, нули в пароле БД, `http://`,
+  `example.ru`), `MAIL_TRANSPORT=log` и `smtp` без `SMTP_HOST`; проверяет
+  формат `LEGAL_CONTACT_EMAIL`; `isDraftLegalVersion` распознаёт `draft` в
+  любом регистре.
 - Локально (`APP_ENV=local`): страницы открываются со значениями по умолчанию,
   пометка «Черновик» видна, пока версии содержат `draft`.
 - В production: после замены реквизитов и версий пометка исчезает; проверить

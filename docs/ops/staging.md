@@ -22,7 +22,7 @@ Staging — это отдельный стенд с настоящим HTTPS, р
 |---|---|
 | `Dockerfile` | Две цели: `runner` — standalone-сборка Next.js под непривилегированным пользователем, `tools` — полный образ для миграций и контента |
 | `.dockerignore` | Не тащит в образ `.env*`, `.git`, тесты и артефакты |
-| `docker-compose.staging.yml` | `db`, `mailpit`, `migrate`, `app`, `caddy`, `content` |
+| `docker-compose.staging.yml` | `db`, `mailpit`, `migrate`, `app`, `caddy`, `content` (профиль `content`, запускается с `--profile content`) |
 | `docker/Caddyfile` | HTTPS, basic auth, `noindex`, отдельный открытый `/api/health` |
 | `.env.staging.example` | Шаблон окружения стенда |
 | `scripts/bootstrap-content.mjs` | Идемпотентное наполнение: сид → импорт восьми партий (+ «Гарри Поттер» по флагу) → сборка выпусков |
@@ -98,14 +98,21 @@ cp .env.staging.example .env.staging
 | `STAGING_AUTH_HASH` | `docker run --rm caddy:2.11.9-alpine caddy hash-password --plaintext 'пароль'`; значение — в одинарных кавычках, `$` **не** удваивать (см. ниже) |
 | `POSTGRES_PASSWORD` | `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"` |
 | `AUTH_SECRET` | `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
-| `LEGAL_OPERATOR_NAME` | Владелец стенда для юридических страниц (заглушку из шаблона заменить) |
-| `LEGAL_CONTACT_EMAIL` | Рабочая почта для юридических страниц (не `example.com`/`example.ru`) |
+| `LEGAL_OPERATOR_NAME` | Владелец стенда для юридических страниц; заглушки и шаблоны (`Владелец сайта`, `ЗАМЕНИТЕ:`, «Иванов Иван Иванович», `staging`) запрещены |
+| `LEGAL_OPERATOR_ADDRESS` | Полный почтовый адрес оператора; шаблоны (`Примерная`, `000000`, `ЗАМЕНИТЕ:`) запрещены |
+| `LEGAL_CONTACT_EMAIL` | Рабочая почта для юридических страниц; `@example.*`, `your-domain`, `ЗАМЕНИТЕ:` запрещены |
 | `LEGAL_TERMS_VERSION` / `LEGAL_PRIVACY_VERSION` / `LEGAL_COOKIES_VERSION` | Версии документов без слова `draft`; после правки текстов версии поднимаются |
 
-Если `.env.staging` был создан до ACC-04, допишите в него юридические
-переменные из `.env.staging.example`: без `LEGAL_OPERATOR_NAME` и
-`LEGAL_CONTACT_EMAIL` compose не соберётся, а версии со словом `draft`
-приложение отклонит (staging работает с `APP_ENV=production`).
+Если `.env.staging` был создан до ACC-04, допишите в него все юридические
+переменные из `.env.staging.example`: без любой из шести `LEGAL_*` compose не
+соберётся, а версии со словом `draft` и заглушки приложение отклонит.
+
+Стенд работает с `APP_ENV=production`, поэтому при старте действует та же
+проверка окружения, что и в production (`lib/env.ts`): `STAGING_DOMAIN` не
+должен быть `example.*`/`your-domain`, `APP_URL` собирается только с `https://`,
+`AUTH_SECRET` и `POSTGRES_PASSWORD` не могут оставаться шаблонными значениями,
+а все `LEGAL_*` — заглушками или адресами `@example.*`. Перед запуском
+замените значения `.env.staging.example` на реальные для стенда.
 
 Правила:
 
@@ -138,7 +145,7 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml config > /d
 
 ```bash
 # 1. Собрать образы (первый раз 3–6 минут)
-docker compose --env-file .env.staging -f docker-compose.staging.yml build
+docker compose --env-file .env.staging -f docker-compose.staging.yml --profile content build
 
 # 2. Поднять базу и почту
 docker compose --env-file .env.staging -f docker-compose.staging.yml up -d db mailpit
@@ -147,7 +154,7 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml up -d db ma
 docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm migrate
 
 # 4. Загрузить контент: сид → восемь партий → реальные выпуски
-docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm content
+docker compose --env-file .env.staging -f docker-compose.staging.yml --profile content run --rm content
 
 # 5. Поднять приложение и прокси
 docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app caddy
@@ -168,7 +175,7 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml ps
 - **не заливает «Гарри Поттер»**: тема под юридическим условием
   ([`14-harry-potter-content.md`](../tasks/14-harry-potter-content.md) §6).
   На стенде она остаётся с демо-вопросами из сида. После подтверждения прав:
-  `run --rm -e INCLUDE_HP=1 content`.
+  `... --profile content run --rm -e INCLUDE_HP=1 content`.
 
 Повторный запуск безопасен: импорт идемпотентен, а выпуски, по которым уже
 есть попытки, не перезаписываются.
@@ -181,7 +188,7 @@ Node на сервере не нужен: смоук запускается из
 compose-сети, где Mailpit доступен по имени сервиса.
 
 ```bash
-docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm --no-deps \
+docker compose --env-file .env.staging -f docker-compose.staging.yml --profile content run --rm --no-deps \
   --entrypoint node content scripts/smoke-staging.mjs \
   --url https://stage.example.ru \
   --basic preview:пароль \
@@ -189,11 +196,11 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm --
 ```
 
 Пароль можно не писать в командной строке (она остаётся в истории и видна в
-`ps`), а передать переменной `SMOKE_BASIC`:
+`ps`), а передать переменной `SMOKE_BASIC` внутрь контейнера:
 
 ```bash
-SMOKE_BASIC='preview:пароль' docker compose ... run --rm --no-deps \
-  --entrypoint node content scripts/smoke-staging.mjs --url https://stage.example.ru
+SMOKE_BASIC='preview:пароль' docker compose --env-file .env.staging -f docker-compose.staging.yml --profile content run --rm --no-deps \
+  -e SMOKE_BASIC --entrypoint node content scripts/smoke-staging.mjs --url https://stage.example.ru
 ```
 
 Альтернатива — запустить с рабочей машины, открыв Mailpit по SSH-туннелю:
@@ -215,8 +222,8 @@ node scripts/smoke-staging.mjs --url https://stage.example.ru \
 7. вход выдал сессию;
 8. тема отдаёт не меньше 10 вопросов;
 9. старт тренировки на 10 вопросов;
-10. **до ответа** нет `isCorrect`, `correctOptionId` и `explanation`;
-11. каждый ответ проверяется сервером, счёт на сервере совпадает с ответами;
+10. **до ответа** нет `isCorrect`, `correctOptionId`, `correctText`, `explanation`, `guessWord` у обычного вопроса, а также полей `accepted` и `hints`;
+11. каждый ответ проверяется сервером, счёт на сервере совпадает с ответами; у обычного вопроса в ответе `correctText` и `guessWord` пустые;
 12. завершение тренировки сохраняет результат;
 13. страница `/attempts/<id>/result` открывается.
 
@@ -237,7 +244,7 @@ node scripts/smoke-staging.mjs --url http://localhost:3000 --mail-log logs/dev-m
 ```bash
 cd /srv/tests-and-quizzes
 git pull
-docker compose --env-file .env.staging -f docker-compose.staging.yml build app migrate
+docker compose --env-file .env.staging -f docker-compose.staging.yml --profile content build app migrate content
 docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm migrate
 docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app caddy
 docker image prune -f
@@ -250,11 +257,13 @@ docker image prune -f
 Если менялся контент в `content/batches`:
 
 ```bash
-docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm content
+docker compose --env-file .env.staging -f docker-compose.staging.yml --profile content run --rm content
 ```
 
-Порядок важен: миграции — до старта нового кода. Миграции аддитивные
-(§7.2 плана), поэтому старый контейнер продолжает работать, пока идёт деплой.
+Порядок важен: миграции — до старта нового кода. Миграции по правилу §7.2
+плана аддитивные (единственное исключение — LRN-04 с заменой `UserInterest` на
+`TopicAffinity` уже применено), поэтому старый контейнер продолжает работать,
+пока идёт деплой.
 
 ---
 
@@ -320,7 +329,7 @@ docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app
 | Basic auth не пускает даже с верным паролем | хеш не в одинарных кавычках: Compose подставил переменную после `$` и испортил хеш | заключить хеш в одинарные кавычки, `$` не удваивать, `... up -d caddy`, проверить `... exec caddy printenv STAGING_AUTH_HASH` |
 | Smoke: 429 на регистрации | rate-limit 5/час на IP | подождать или сменить IP |
 | `content` падает на импорте | ошибка валидации партии | лог показывает файл и номер вопроса; исправить партию и повторить |
-| Пустой каталог | не запускали `content` | `... run --rm content` |
+| Пустой каталог | не запускали `content` | `... --profile content run --rm content` |
 
 ---
 

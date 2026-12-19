@@ -45,4 +45,13 @@ describe("buildEmailChangeNotice", () => {
   it("подсказывает, что делать при чужом запросе", () => {
     expect(message.text).toContain("смените пароль");
   });
+
+  it("экранирует новый адрес в HTML-письме", () => {
+    const unsafe = buildEmailChangeNotice({
+      to: "old@example.com",
+      newEmail: '"><script>alert(1)</script>@example.com',
+    });
+    expect(unsafe.html).not.toContain("<script>");
+    expect(unsafe.html).toContain("&lt;script&gt;");
+  });
 });

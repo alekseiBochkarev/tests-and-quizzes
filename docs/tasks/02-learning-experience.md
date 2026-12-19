@@ -3,8 +3,12 @@
 **Приоритет:** P0 (первый учебный цикл после фундамента)
 **Оценка:** 8–12 pd
 **Статус:** реализовано 12.11.2026
-**Обновление:** ручной выбор интересов убран в LRN-04 (09.12.2026) —
-см. [`19-topic-personalization.md`](19-topic-personalization.md). Разделы про
+**Обновление:** документ описывает историческое состояние Sprint 2 (12.11.2026):
+14 демо-тем, 122 вопроса, `UserInterest` и обязательный вход. Актуальная
+реализация — [`../05-learning-experience.md`](../05-learning-experience.md)
+(15 демо-тем, 132 вопроса, `TopicAffinity`, гостевой режим, «Угадайте слово»).
+Ручной выбор интересов убран в LRN-04 (09.12.2026) — см.
+[`19-topic-personalization.md`](19-topic-personalization.md). Разделы про
 онбординг ниже описывают историческое состояние Sprint 2.
 **Ветка:** работа велась в `master`
 **Основание:** [`docs/05-learning-experience.md`](../05-learning-experience.md), [`docs/03-progress-model.md`](../03-progress-model.md)
@@ -41,6 +45,11 @@
 ---
 
 ## 3. Модель данных
+
+Историческое состояние Sprint 2 (позже `UserInterest` заменён на
+`TopicAffinity`, добавлены `Quiz`, `QuizQuestion`, `QuestionAnswer`,
+`Attempt.dailyDate`, `AttemptAnswer.answerPayload` и др. — см.
+[`../05-learning-experience.md`](../05-learning-experience.md) §5).
 
 Добавлено в `prisma/schema.prisma`:
 
@@ -100,7 +109,8 @@ enum InterestSource { ONBOARDING MANUAL BEHAVIOR }
 - демо-наборы: «Гарри Поттер», «Животные», «Картины и художники»,
   «Советское кино».
 
-Структура каталога:
+Структура каталога на 12.11.2026 (сейчас в сиде 15 тем и 132 вопроса — см.
+[`../05-learning-experience.md`](../05-learning-experience.md) §8):
 
 | Раздел | Темы | Вопросов |
 |---|---|---|

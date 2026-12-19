@@ -106,18 +106,18 @@ chmod 600 .env.production
 
 | Переменная | Обязательна | Как получить / что указать |
 |---|---|---|
-| `PROD_DOMAIN` | да | Боевой домен без схемы, например `your-domain.ru` |
+| `PROD_DOMAIN` | да | Боевой домен без схемы; не `example.*`, не `your-domain` и не `localhost` |
 | `ACME_EMAIL` | да | Почта администратора для Let's Encrypt |
-| `POSTGRES_PASSWORD` | да | Только hex: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"` |
-| `AUTH_SECRET` | да | ≥ 32 символов: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
-| `MAIL_FROM` | да | Имя и адрес отправителя, например `"Тесты <no-reply@your-domain.ru>"` |
-| `SMTP_HOST` | да | SMTP-сервер почтового провайдера |
+| `POSTGRES_PASSWORD` | да | Только hex, не шаблонные нули: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"` |
+| `AUTH_SECRET` | да | ≥ 32 символов, не шаблон (`replace-me`, `change-me`, `your-secret`, `example`, одинаковые символы): `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
+| `MAIL_FROM` | да | Имя и адрес отправителя на домене сайта, например `"Тесты <no-reply@ваш-домен.ru>"`; не `localhost`, `@example.com`/`@example.ru` и не шаблон |
+| `SMTP_HOST` | да | Реальный SMTP-сервер почтового провайдера; не `your-provider`, `your-domain`, `example.ru`/`example.com` |
 | `SMTP_PORT` | нет | По умолчанию 587 (STARTTLS) или 465 (TLS) |
 | `SMTP_SECURE` | нет | `false` для 587 + STARTTLS, `true` для 465 |
 | `SMTP_USER`, `SMTP_PASSWORD` | да для провайдера | Учётные данные SMTP |
-| `LEGAL_OPERATOR_NAME` | да | Владелец сайта / оператор персональных данных (не заглушка) |
-| `LEGAL_OPERATOR_ADDRESS` | да | Адрес оператора для юридических страниц |
-| `LEGAL_CONTACT_EMAIL` | да | Рабочая почта для обращений (не `example.com`/`example.ru`) |
+| `LEGAL_OPERATOR_NAME` | да | Владелец сайта / оператор персональных данных; запрещены заглушка «Владелец сайта «Тесты»», «staging», «ЗАМЕНИТЕ», `replace-me`, «Иванов Иван Иванович» |
+| `LEGAL_OPERATOR_ADDRESS` | да | Полный почтовый адрес оператора для юридических страниц; запрещены «Примерная», `000000`, «ЗАМЕНИТЕ», `replace-me` и значение по умолчанию |
+| `LEGAL_CONTACT_EMAIL` | да | Рабочая почта для обращений; запрещены `@example.*`, `your-domain`, «ЗАМЕНИТЕ», `replace-me` |
 | `LEGAL_TERMS_VERSION`, `LEGAL_PRIVACY_VERSION`, `LEGAL_COOKIES_VERSION` | да | Утверждённые версии без слова `draft`; поднимаются при каждой правке текста |
 | `AUTH_RL_REGISTER_PER_IP_H`, `GUEST_ATTEMPTS_PER_24H` | нет | Лимиты; по умолчанию 5 регистраций/час на IP и 3 гостевых теста за 24 часа |
 
@@ -143,10 +143,18 @@ chmod 600 .env.production
 Приложение проверяет окружение при старте (`lib/env.ts`). В production оно
 **не запустится**, если:
 
-- любая из `LEGAL_*_VERSION` содержит `draft`;
-- `LEGAL_OPERATOR_NAME` равен заглушке «Владелец сайта «Тесты»»;
-- `LEGAL_CONTACT_EMAIL` заканчивается на `@example.com` или `@example.ru`;
-- `MAIL_TRANSPORT=log`.
+- любая из `LEGAL_TERMS_VERSION`, `LEGAL_PRIVACY_VERSION`, `LEGAL_COOKIES_VERSION` содержит `draft`;
+- `AUTH_SECRET` похож на шаблон: `replace-me`, `change-me`, `your-secret`, содержит `example` или состоит из одинаковых символов;
+- `APP_URL` не `https://` или ведёт на `example.ru`/`example.com` (включая поддомены), `your-domain` или `localhost`;
+- `DATABASE_URL` содержит шаблонный пароль (`replace-me`, `your-password` или `000…` из `.env.production.example`);
+- `SMTP_HOST` содержит `replace-me`, `your-provider`, `your-domain` или `example.ru`/`example.com`;
+- `MAIL_FROM` без адреса почты, содержит `localhost`, `your-domain`, `replace-me` или `@example.com`/`@example.ru`;
+- `LEGAL_OPERATOR_NAME` равен значению по умолчанию или содержит «Владелец сайта», `staging`, «ЗАМЕНИТЕ», `replace-me`, «Иванов Иван Иванович»;
+- `LEGAL_OPERATOR_ADDRESS` равен значению по умолчанию или содержит «Примерная», `000000`, «ЗАМЕНИТЕ», `replace-me`;
+- `LEGAL_CONTACT_EMAIL` заканчивается на `@example.*` или содержит `your-domain`, «ЗАМЕНИТЕ», `replace-me`;
+- `MAIL_TRANSPORT=log` (в compose жёстко задан `smtp`).
+
+Кроме того, в любом окружении при `MAIL_TRANSPORT=smtp` обязателен `SMTP_HOST`.
 
 ---
 
@@ -186,7 +194,7 @@ chmod 600 .env.production
 cd /srv/tests-and-quizzes
 
 # 1. Собрать образы (первый раз 3–6 минут)
-docker compose --env-file .env.production -f docker-compose.prod.yml build
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content build
 
 # 2. Поднять базу
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d db
@@ -195,7 +203,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d db
 docker compose --env-file .env.production -f docker-compose.prod.yml run --rm migrate
 
 # 4. Загрузить контент: сид → восемь партий → реальные выпуски
-docker compose --env-file .env.production -f docker-compose.prod.yml run --rm content
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content run --rm content
 
 # 5. Поднять приложение и прокси
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d app caddy
@@ -215,7 +223,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml ps
 - собирает реальные выпуски `db:releases` — 24 выпуска по 12 вопросов;
 - **не заливает «Гарри Поттер»**: тема под юридическим условием
   ([`14-harry-potter-content.md`](../tasks/14-harry-potter-content.md) §6).
-  После подтверждения прав: `run --rm -e INCLUDE_HP=1 content`.
+  После подтверждения прав: `... --profile content run --rm -e INCLUDE_HP=1 content`.
 
 Повторный запуск безопасен: импорт идемпотентен, а выпуски, по которым уже
 есть попытки, не перезаписываются.
@@ -226,7 +234,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml ps
 гостевой путь и проверяет всё главное без создания аккаунта и без писем людям.
 
 ```bash
-docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps \
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content run --rm --no-deps \
   --entrypoint node content scripts/smoke-production.mjs \
   --url https://your-domain.ru
 ```
@@ -245,15 +253,17 @@ npm run smoke:prod -- --url https://your-domain.ru
 4. `/opengraph-image` — 200 и `image/png` (шрифты попали в образ);
 5. тема (по умолчанию `geography`, можно `--topic <slug>`) отдаёт ≥ 10 вопросов;
 6. гостевой старт тренировки на 10 вопросов;
-7. **до ответа** нет `isCorrect`, `correctOptionId` и `explanation`;
-8. каждый ответ проверяется сервером, счёт на сервере совпадает с ответами;
+7. **до ответа** нет `isCorrect`, `correctOptionId`, `correctText`, `explanation`, `guessWord` у обычного вопроса, а также полей `accepted` и `hints`;
+8. каждый ответ проверяется сервером, счёт на сервере совпадает с ответами; у обычного вопроса в ответе `correctText` и `guessWord` пустые;
 9. завершение тренировки сохраняет результат;
 10. страница `/attempts/<id>/result` открывается.
 
 Smoke создаёт одну гостевую запись и одну попытку — это нормально, их уберёт
 очистка гостей (§8). Если старт упёрся в `429`, подождите или запустите с
-другого IP: лимит гостей — 3 теста за 24 часа на гостя, а создание гостей
-ограничено `AUTH_RL_GUEST_CREATE_PER_IP_H`.
+другого IP: создание новых гостей ограничено `AUTH_RL_GUEST_CREATE_PER_IP_H`
+(по умолчанию 10 в час на IP) и действует rate-limit старта тренировки. Лимит
+гостя — 3 теста за 24 часа на cookie `quiz_guest_id` — при исчерпании даёт не
+`429`, а `403 guest_limit` с мягким предложением «Сохранить результаты».
 
 ---
 
@@ -283,7 +293,7 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 15 3 * * * root cd /srv/tests-and-quizzes && BACKUP_DIR=/var/backups/tests-quizzes bash scripts/ops/backup-db.sh >> /var/log/tests-quizzes-backup.log 2>&1
-30 3 * * 0 root cd /srv/tests-and-quizzes && docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps --entrypoint node content scripts/cleanup-guests.mjs >> /var/log/tests-quizzes-cleanup.log 2>&1
+30 3 * * 0 root cd /srv/tests-and-quizzes && docker compose --env-file .env.production -f docker-compose.prod.yml --profile content run --rm --no-deps --entrypoint node content scripts/cleanup-guests.mjs >> /var/log/tests-quizzes-cleanup.log 2>&1
 ```
 
 **Копия вне сервера обязательна:** дамп на том же диске не спасёт при потере
@@ -315,7 +325,9 @@ curl -fsS https://your-domain.ru/api/health
 
 Скрипт проверяет дамп через `pg_restore --list`, останавливает `app`,
 восстанавливает схему и данные (`pg_restore --clean --if-exists
---exit-on-error`), запускает `app` и ждёт статус `healthy` до 60 секунд.
+--exit-on-error`), применяет миграции командой `prisma migrate deploy` в
+одноразовом контейнере `migrate` (дамп мог быть снят до новой миграции),
+запускает `app` и ждёт статус `healthy` до 60 секунд.
 
 > **Внимание:** данные, появившиеся после снятия дампа, будут потеряны.
 > Восстановление перезаписывает текущую базу.
@@ -332,15 +344,15 @@ curl -fsS https://your-domain.ru/api/health
 
 ```bash
 # Посмотреть, сколько гостей будет удалено (ничего не удаляет)
-docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps \
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content run --rm --no-deps \
   --entrypoint node content scripts/cleanup-guests.mjs --dry-run
 
 # Удалить гостей без активности больше 30 дней (порог по умолчанию)
-docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps \
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content run --rm --no-deps \
   --entrypoint node content scripts/cleanup-guests.mjs
 
 # Другой порог
-... content scripts/cleanup-guests.mjs --days 14
+... --profile content run --rm --no-deps --entrypoint node content scripts/cleanup-guests.mjs --days 14
 ```
 
 Персональные данные скрипт не печатает: только количество записей и порог
@@ -363,7 +375,7 @@ bash scripts/ops/backup-db.sh
 git pull
 
 # 2. Пересобрать образы
-docker compose --env-file .env.production -f docker-compose.prod.yml build app migrate content
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content build app migrate content
 
 # 3. Применить миграции до старта нового кода
 docker compose --env-file .env.production -f docker-compose.prod.yml run --rm migrate
@@ -372,7 +384,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml run --rm mi
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d app
 
 # 5. Если менялся контент в content/batches
-docker compose --env-file .env.production -f docker-compose.prod.yml run --rm content
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content run --rm content
 
 # 6. Если менялся Caddyfile.prod
 docker compose --env-file .env.production -f docker-compose.prod.yml exec caddy \
@@ -383,9 +395,10 @@ docker image prune -f
 curl -fsS https://your-domain.ru/api/health
 ```
 
-Порядок важен: миграции — до старта нового кода. Миграции аддитивные
-(§7.2 плана), поэтому старый контейнер продолжает работать, пока идёт деплой.
-После обновления повторите smoke (§6).
+Порядок важен: миграции — до старта нового кода. Миграции по правилу §7.2
+плана аддитивные (единственное исключение — LRN-04 с заменой `UserInterest` на
+`TopicAffinity` уже применено), поэтому старый контейнер продолжает работать,
+пока идёт деплой. После обновления повторите smoke (§6).
 
 ### 9.2. Откат кода
 
@@ -471,15 +484,16 @@ curl -fsS https://your-domain.ru/api/health
 |---|---|---|
 | Сертификат не выпускается | DNS ещё не указывает на сервер, закрыт 80/tcp | `nslookup`, `ufw status`, `... logs caddy` |
 | `502` от Caddy | `app` не прошёл healthcheck или не стартовал | `... ps`, `... logs app`; часто причина — невалидные env ниже |
-| Приложение падает на старте | невалидное окружение: draft-версия, заглушка оператора, `example.*`, `MAIL_TRANSPORT=log` | в логах `Некорректные переменные окружения` — исправить `.env.production`, `... up -d app` |
+| Приложение падает на старте | невалидное окружение: draft-версия, заглушка/шаблон реквизитов или секрета, `example.*`/`your-domain`, `http://` в `APP_URL`, `MAIL_TRANSPORT=log`, `smtp` без `SMTP_HOST` | в логах `Некорректные переменные окружения` — исправить `.env.production`, `... up -d app` |
 | `/api/health` → 503 | база не готова или неверный `POSTGRES_PASSWORD` | `... ps db`, `... logs db` |
 | Письма не уходят | неверные `SMTP_*` или провайдер блокирует вход | `... logs app` (ошибки транспорта), сверить хост/порт/`SMTP_SECURE`, пароль приложения |
 | Письма в спаме | нет SPF/DKIM/DMARC или DNS ещё не обновился | проверить DNS-записи (§5), `dig TXT your-domain.ru`, `dig TXT _dmarc.your-domain.ru` |
 | Ссылка в письме ведёт не туда | неверный `PROD_DOMAIN` или `APP_URL` | исправить `PROD_DOMAIN`, `... up -d app` |
-| Smoke: 429 | лимит гостей или регистраций на IP | подождать или запустить с другого IP |
+| Smoke: 429 | превышен IP-лимит создания гостей (`AUTH_RL_GUEST_CREATE_PER_IP_H`) или rate-limit старта | подождать или запустить с другого IP |
+| Smoke: `403 guest_limit` | гость исчерпал лимит 3 теста за 24 часа | запустить с чистой cookie/нового браузера или подождать сутки |
 | Бэкап не создаётся | нет прав на `BACKUP_DIR`, диск полон, контейнер `db` не запущен | `df -h`, права каталога, `... ps db` |
 | После восстановления `app` не healthy | дамп от другой версии схемы или не хватило времени | `... logs app`, дождаться, при необходимости `... run --rm migrate` |
-| Пустой каталог / sitemap только со статикой | не запускали `content` | `... run --rm content` |
+| Пустой каталог / sitemap только со статикой | не запускали `content` | `... --profile content run --rm content` |
 | Диск переполнен | старые образы и логи | `docker image prune -f`, `docker system df`, проверить `/var/backups` |
 
 ---

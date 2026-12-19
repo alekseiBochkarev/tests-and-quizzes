@@ -6,8 +6,7 @@ import { getCurrentUser, toCurrentUser, type CurrentUser } from "@/lib/auth/curr
 import { clearGuestCookie, readGuestId, setGuestCookie } from "@/lib/auth/guestCookie";
 import { checkGuestCreateRateLimit, clientIp } from "@/lib/auth/rateLimit";
 import { prisma } from "@/lib/db";
-import { guestLimitReached } from "@/lib/guest/rules";
-import { pluralize } from "@/lib/ui/text";
+import { guestLimitMessage, guestLimitReached } from "@/lib/guest/rules";
 
 /**
  * Гостевой режим (GST-01): создание и чтение анонимного пользователя.
@@ -35,12 +34,6 @@ const guestUserSelect = {
 
 export type AttemptUserResolution =
   { status: "ok"; user: CurrentUser } | { status: "rate_limited"; retryAfterSeconds: number };
-
-/** Текст лимита. Склонение учитывает настраиваемое значение. */
-export function guestLimitMessage(limit: number = authConfig.guest.attemptsPer24h): string {
-  const tests = pluralize(limit, ["тест", "теста", "тестов"]);
-  return `Без аккаунта доступно ${limit} ${tests} в сутки. Сохраните результаты, чтобы продолжать без ограничений.`;
-}
 
 async function findGuest(guestId: string): Promise<CurrentUser | null> {
   const guest = await prisma.user.findUnique({

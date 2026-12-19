@@ -48,18 +48,18 @@ function clampInt(value: unknown, fallback: number, min: number, max: number): n
 /** Разбирает публичные настройки вопроса: битые значения не ломают страницу. */
 export function parseGuessWordPayload(value: unknown): GuessWordPayload {
   const source = (value ?? {}) as Record<string, unknown>;
-  const rawLetters = typeof source.letters === "number" ? source.letters : Number(source.letters);
+  // Контракт формата — не больше двух попыток и двух подсказок; шкала баллов
+  // и текстовые подсказки рассчитаны именно на них.
   const letters =
-    source.letters === null ||
-    source.letters === undefined ||
-    !Number.isFinite(rawLetters) ||
-    rawLetters <= 0
-      ? null
-      : clampInt(rawLetters, 0, 1, 40);
+    typeof source.letters === "number" &&
+    Number.isFinite(source.letters) &&
+    source.letters > 0
+      ? clampInt(source.letters, 0, 1, 40)
+      : null;
 
   return {
-    attempts: clampInt(source.attempts, GUESS_WORD_DEFAULT_ATTEMPTS, 1, 5),
-    hints: clampInt(source.hints, GUESS_WORD_DEFAULT_HINTS, 0, 5),
+    attempts: clampInt(source.attempts, GUESS_WORD_DEFAULT_ATTEMPTS, 1, GUESS_WORD_DEFAULT_ATTEMPTS),
+    hints: clampInt(source.hints, GUESS_WORD_DEFAULT_HINTS, 0, GUESS_WORD_DEFAULT_HINTS),
     letters,
   };
 }

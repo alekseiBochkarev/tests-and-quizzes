@@ -48,11 +48,14 @@
 2. Если сессии нет, читается `quiz_guest_id`; при валидном госте он
    переиспользуется.
 3. Если гостя нет, проверяется IP-лимит `AUTH_RL_GUEST_CREATE_PER_IP_H`
-   (по умолчанию 10 в час; без `TRUST_PROXY` не действует), создаётся
-   `User.isGuest=true`, cookie подписывается.
+   (по умолчанию 10 в час; без `TRUST_PROXY` не действует). При превышении
+   API отвечает `429`; иначе создаётся `User.isGuest=true`, cookie
+   подписывается.
 4. `assertGuestAttemptAllowed` считает `Attempt.startedAt` за последние
    24 часа. При достижении лимита API отвечает `403 guest_limit` с текстом
-   «Сохранить результаты».
+   «Сохранить результаты». Та же проверка выполняется атомарно внутри
+   транзакции `createAttemptRecord` под блокировкой строки `User`
+   (`SELECT ... FOR UPDATE`), поэтому параллельные старты не превысят квоту.
 5. «Тест дня» входит в тот же лимит, но повторный старт уже начатой или
    завершённой попытки лимит не тратит.
 
@@ -172,7 +175,7 @@ npm run guests:cleanup -- --days 14      # другой порог
 [`docs/ops/production.md`](../ops/production.md) §7–8:
 
 ```bash
-docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps \
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile content run --rm --no-deps \
   --entrypoint node content scripts/cleanup-guests.mjs --dry-run
 ```
 

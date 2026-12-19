@@ -1,3 +1,4 @@
+import { authConfig } from "@/lib/auth/authConfig";
 import { prisma } from "@/lib/db";
 import { AttemptMode, AttemptStatus, ContentStatus, QuestionType } from "@/lib/generated/prisma/enums";
 import type { AttemptMode as AttemptModeType } from "@/lib/generated/prisma/enums";
@@ -15,6 +16,7 @@ import {
 } from "@/lib/progress/stats";
 import { dateFromKey, localDateKey } from "@/lib/progress/time";
 import { getAffinityScores, rebuildTopicAffinities } from "@/lib/topics/personalization";
+import { guestLimitMessage, guestLimitReached } from "@/lib/guest/rules";
 import {
   GUESS_WORD_HINT_PENALTY,
   GUESS_WORD_MIN_XP,
@@ -141,6 +143,26 @@ export async function createAttemptRecord(
   const questionCount = input.questionIds.length;
 
   return prisma.$transaction(async (tx) => {
+    // Лимит гостя проверяется в той же транзакции под блокировкой строки
+    // пользователя: параллельные старты не превысят квоту.
+    const owner = await tx.user.findUnique({
+      where: { id: input.userId },
+      select: { isGuest: true },
+    });
+    if (owner?.isGuest) {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${input.userId} FOR UPDATE`;
+      const guestLimit = authConfig.guest.attemptsPer24h;
+      if (guestLimit > 0) {
+        const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const recent = await tx.attempt.count({
+          where: { userId: input.userId, startedAt: { gte: since } },
+        });
+        if (guestLimitReached(recent, guestLimit)) {
+          throw new AttemptError("guest_limit", 403, guestLimitMessage(guestLimit));
+        }
+      }
+    }
+
     const created = await tx.attempt.create({
       data: {
         userId: input.userId,
@@ -529,6 +551,15 @@ async function loadAttemptForAnswer(
   return attempt;
 }
 
+/**
+ * Блокирует строку ответа до конца транзакции. Нужна для формата «Угадайте
+ * слово»: попытка и подсказка меняют `answerPayload`, и без блокировки
+ * параллельные запросы читали бы одно состояние и обходили лимиты.
+ */
+async function lockAttemptAnswer(tx: Prisma.TransactionClient, answerId: string): Promise<void> {
+  await tx.$queryRaw`SELECT "id" FROM "AttemptAnswer" WHERE "id" = ${answerId} FOR UPDATE`;
+}
+
 function storedFeedback(
   answer: {
     isCorrect: boolean | null;
@@ -883,10 +914,18 @@ export async function answerQuestion(
   return prisma.$transaction(async (tx) => {
     const attempt = await loadAttemptForAnswer(tx, attemptId, userId);
 
-    const answer = await tx.attemptAnswer.findUnique({
+    let answer = await tx.attemptAnswer.findUnique({
       where: { attemptId_questionId: { attemptId, questionId: input.questionId } },
     });
 
+    if (!answer) {
+      throw new AttemptError("question_not_in_attempt", 404, "Этот вопрос не входит в тренировку.");
+    }
+
+    // Сериализуем ответы и подсказки по одному вопросу и перечитываем
+    // актуальное состояние после получения блокировки.
+    await lockAttemptAnswer(tx, answer.id);
+    answer = await tx.attemptAnswer.findUnique({ where: { id: answer.id } });
     if (!answer) {
       throw new AttemptError("question_not_in_attempt", 404, "Этот вопрос не входит в тренировку.");
     }
@@ -1002,10 +1041,16 @@ export async function revealGuessWordHint(
       throw new AttemptError("attempt_closed", 409, "Эта тренировка уже завершена.");
     }
 
-    const answer = await tx.attemptAnswer.findUnique({
+    let answer = await tx.attemptAnswer.findUnique({
       where: { attemptId_questionId: { attemptId, questionId } },
     });
 
+    if (!answer) {
+      throw new AttemptError("question_not_in_attempt", 404, "Этот вопрос не входит в тренировку.");
+    }
+
+    await lockAttemptAnswer(tx, answer.id);
+    answer = await tx.attemptAnswer.findUnique({ where: { id: answer.id } });
     if (!answer) {
       throw new AttemptError("question_not_in_attempt", 404, "Этот вопрос не входит в тренировку.");
     }
@@ -1255,8 +1300,10 @@ export async function finishAttempt(attemptId: string, userId: string): Promise<
     const completionXp =
       xpForCompletion(isPerfect) + (attempt.mode === AttemptMode.DAILY ? DAILY_BONUS_XP : 0);
 
-    await tx.attempt.update({
-      where: { id: attempt.id },
+    // Условный UPDATE защищает от параллельного завершения/прерывания:
+    // бонус начисляет только тот запрос, который перевёл статус из IN_PROGRESS.
+    const transitioned = await tx.attempt.updateMany({
+      where: { id: attempt.id, userId, status: AttemptStatus.IN_PROGRESS },
       data: {
         status: AttemptStatus.COMPLETED,
         finishedAt: now,
@@ -1266,6 +1313,17 @@ export async function finishAttempt(attemptId: string, userId: string): Promise<
         xpEarned: { increment: completionXp },
       },
     });
+
+    if (transitioned.count === 0) {
+      const fresh = await tx.attempt.findUnique({
+        where: { id: attempt.id },
+        select: { status: true },
+      });
+      if (fresh?.status === AttemptStatus.ABANDONED) {
+        throw new AttemptError("attempt_abandoned", 409, "Эта тренировка была прервана.");
+      }
+      return;
+    }
 
     const stats = await tx.userStats.upsert({
       where: { userId },
@@ -1353,14 +1411,15 @@ export async function abandonAttempt(attemptId: string, userId: string): Promise
     if (attempt.status !== AttemptStatus.IN_PROGRESS) return;
 
     const now = new Date();
-    await tx.attempt.update({
-      where: { id: attempt.id },
+    const transitioned = await tx.attempt.updateMany({
+      where: { id: attempt.id, userId, status: AttemptStatus.IN_PROGRESS },
       data: {
         status: AttemptStatus.ABANDONED,
         finishedAt: now,
         durationSec: Math.max(0, Math.floor((now.getTime() - attempt.startedAt.getTime()) / 1000)),
       },
     });
+    if (transitioned.count === 0) return;
 
     await recalculateTopics(
       tx,
@@ -1392,6 +1451,8 @@ export async function countDueQuestions(userId: string, topicId?: string): Promi
       OR: [{ nextReviewAt: { lte: new Date() } }, { masteryLevel: { lte: 2 } }],
       question: {
         status: ContentStatus.PUBLISHED,
+        // «Угадайте слово» не участвует в повторении (см. createAttempt).
+        type: QuestionType.SINGLE_CHOICE,
         ...(topicId ? { topicId } : {}),
       },
     },

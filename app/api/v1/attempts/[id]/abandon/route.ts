@@ -1,6 +1,5 @@
-import { rejectCrossOrigin } from "@/lib/auth/api";
-import { getCurrentUser } from "@/lib/auth/currentUser";
-import { attemptErrorResponse, unauthorizedResponse } from "@/lib/attempts/http";
+import { rejectCrossOrigin, requireApiUser } from "@/lib/auth/api";
+import { attemptErrorResponse } from "@/lib/attempts/http";
 import { abandonAttempt } from "@/lib/attempts/service";
 import { ok } from "@/lib/http/json";
 import { getRequestId } from "@/lib/http/requestId";
@@ -17,8 +16,9 @@ export async function POST(request: Request, context: RouteContext) {
   const originError = rejectCrossOrigin(request, requestId);
   if (originError) return originError;
 
-  const user = await getCurrentUser();
-  if (!user) return unauthorizedResponse(requestId);
+  const auth = await requireApiUser(requestId, "attempts.abandon");
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
 
   try {
     const { id } = await context.params;

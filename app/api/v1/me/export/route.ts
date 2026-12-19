@@ -1,5 +1,4 @@
-import { AUTH_MESSAGES, handleRouteError } from "@/lib/auth/api";
-import { getCurrentUser } from "@/lib/auth/currentUser";
+import { AUTH_MESSAGES, handleRouteError, requireApiUser } from "@/lib/auth/api";
 import { loadAccountExportSource } from "@/lib/account/data";
 import { attemptsToCsv, buildAccountExport } from "@/lib/account/export";
 import { fail } from "@/lib/http/json";
@@ -18,10 +17,9 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const requestId = getRequestId(request);
 
-  const user = await getCurrentUser();
-  if (!user) {
-    return fail("unauthorized", AUTH_MESSAGES.unauthorized, { requestId, status: 401 });
-  }
+  const auth = await requireApiUser(requestId, "me.export");
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
 
   try {
     const source = await loadAccountExportSource(user.id);

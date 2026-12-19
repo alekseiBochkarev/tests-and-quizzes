@@ -149,7 +149,9 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
             index === currentIndex ? { ...item, guessWord: next.guessWord } : item,
           ),
         );
-        setText("");
+        // При подсказке о раскладке текст не стираем: после переключения
+        // раскладки достаточно исправить ввод, а не набирать слово заново.
+        if (!next.notice) setText("");
         setNotice(next.notice);
         return;
       }

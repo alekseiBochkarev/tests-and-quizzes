@@ -28,17 +28,17 @@ x-app-environment: &app-environment
   SMTP_HOST: mailpit
   SMTP_PORT: "1025"
   SMTP_SECURE: "false"
-  MAIL_FROM: "Тесты и квизы <no-reply@${STAGING_DOMAIN}>"
+  MAIL_FROM: "Тесты <no-reply@${STAGING_DOMAIN}>"
   # Несколько тестировщиков QA-04 могут выходить из одной сети: лимит
   # регистраций с одного IP при необходимости поднимается в .env.staging.
   AUTH_RL_REGISTER_PER_IP_H: ${AUTH_RL_REGISTER_PER_IP_H:-5}
   # Юридические страницы (ACC-04): реквизиты оператора и версии документов.
   LEGAL_OPERATOR_NAME: ${LEGAL_OPERATOR_NAME:?Задайте LEGAL_OPERATOR_NAME в .env.staging}
-  LEGAL_OPERATOR_ADDRESS: ${LEGAL_OPERATOR_ADDRESS:-Российская Федерация}
+  LEGAL_OPERATOR_ADDRESS: ${LEGAL_OPERATOR_ADDRESS:?Задайте LEGAL_OPERATOR_ADDRESS в .env.staging}
   LEGAL_CONTACT_EMAIL: ${LEGAL_CONTACT_EMAIL:?Задайте LEGAL_CONTACT_EMAIL в .env.staging}
-  LEGAL_TERMS_VERSION: ${LEGAL_TERMS_VERSION:-2026-12-19}
-  LEGAL_PRIVACY_VERSION: ${LEGAL_PRIVACY_VERSION:-2026-12-19}
-  LEGAL_COOKIES_VERSION: ${LEGAL_COOKIES_VERSION:-2026-12-19}
+  LEGAL_TERMS_VERSION: ${LEGAL_TERMS_VERSION:?Задайте LEGAL_TERMS_VERSION в .env.staging}
+  LEGAL_PRIVACY_VERSION: ${LEGAL_PRIVACY_VERSION:?Задайте LEGAL_PRIVACY_VERSION в .env.staging}
+  LEGAL_COOKIES_VERSION: ${LEGAL_COOKIES_VERSION:?Задайте LEGAL_COOKIES_VERSION в .env.staging}
 
 services:
   db:

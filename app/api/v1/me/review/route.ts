@@ -1,9 +1,8 @@
-import { handleRouteError } from "@/lib/auth/api";
-import { getCurrentUser } from "@/lib/auth/currentUser";
+import { handleRouteError, requireApiUser } from "@/lib/auth/api";
 import { countDueQuestions } from "@/lib/attempts/service";
 import { prisma } from "@/lib/db";
-import { ContentStatus } from "@/lib/generated/prisma/enums";
-import { fail, ok } from "@/lib/http/json";
+import { ContentStatus, QuestionType } from "@/lib/generated/prisma/enums";
+import { ok } from "@/lib/http/json";
 import { getRequestId } from "@/lib/http/requestId";
 
 export const runtime = "nodejs";
@@ -12,8 +11,9 @@ export const dynamic = "force-dynamic";
 /** GET /api/v1/me/review — очередь повторения: сколько и какие вопросы пора повторить. */
 export async function GET(request: Request) {
   const requestId = getRequestId(request);
-  const user = await getCurrentUser();
-  if (!user) return fail("unauthorized", "Нужно войти в аккаунт.", { requestId, status: 401 });
+  const auth = await requireApiUser(requestId, "me.review", "Нужно войти в аккаунт.");
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
 
   try {
     const now = new Date();
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
         where: {
           userId: user.id,
           OR: [{ nextReviewAt: { lte: now } }, { masteryLevel: { lte: 2 } }],
-          question: { status: ContentStatus.PUBLISHED },
+          question: { status: ContentStatus.PUBLISHED, type: QuestionType.SINGLE_CHOICE },
         },
         orderBy: [{ nextReviewAt: "asc" }, { masteryLevel: "asc" }],
         take: 20,

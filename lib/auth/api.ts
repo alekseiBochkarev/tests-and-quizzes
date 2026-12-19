@@ -1,3 +1,4 @@
+import { getCurrentUserStrict, type CurrentUser } from "@/lib/auth/currentUser";
 import { fail } from "@/lib/http/json";
 import { assertSameOrigin } from "@/lib/http/origin";
 import { REQUEST_ID_HEADER } from "@/lib/http/requestId";
@@ -230,6 +231,36 @@ export function handleRouteError(error: unknown, requestId: string, route: strin
     requestId,
     status: 500,
   });
+}
+
+export type ApiUserResult =
+  | { ok: true; user: CurrentUser }
+  | { ok: false; response: Response };
+
+/**
+ * Обязательный пользователь для защищённых API-роутов. Отличает «не вошёл»
+ * (401) от недоступной БД (503 через handleRouteError).
+ */
+export async function requireApiUser(
+  requestId: string,
+  route: string,
+  unauthorizedMessage: string = AUTH_MESSAGES.unauthorized,
+): Promise<ApiUserResult> {
+  let user: CurrentUser | null;
+  try {
+    user = await getCurrentUserStrict();
+  } catch (error) {
+    return { ok: false, response: handleRouteError(error, requestId, route) };
+  }
+
+  if (!user) {
+    return {
+      ok: false,
+      response: fail("unauthorized", unauthorizedMessage, { requestId, status: 401 }),
+    };
+  }
+
+  return { ok: true, user };
 }
 
 /** Редирект для обычных HTML-форм (verify-email, выход из шапки). */

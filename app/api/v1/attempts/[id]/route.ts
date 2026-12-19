@@ -1,6 +1,6 @@
-import { getCurrentUser } from "@/lib/auth/currentUser";
+import { requireApiUser } from "@/lib/auth/api";
 import { getAttemptState } from "@/lib/attempts/service";
-import { attemptErrorResponse, unauthorizedResponse } from "@/lib/attempts/http";
+import { attemptErrorResponse } from "@/lib/attempts/http";
 import { fail, ok } from "@/lib/http/json";
 import { getRequestId } from "@/lib/http/requestId";
 
@@ -12,8 +12,9 @@ type RouteContext = { params: Promise<{ id: string }> };
 /** GET /api/v1/attempts/[id] — состояние попытки и вопросы. */
 export async function GET(request: Request, context: RouteContext) {
   const requestId = getRequestId(request);
-  const user = await getCurrentUser();
-  if (!user) return unauthorizedResponse(requestId);
+  const auth = await requireApiUser(requestId, "attempts.get");
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
 
   try {
     const { id } = await context.params;

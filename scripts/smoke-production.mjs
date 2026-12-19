@@ -209,10 +209,14 @@ async function main() {
     (question) =>
       question.isCorrect !== null ||
       question.correctOptionId !== null ||
-      question.explanation !== null,
+      question.correctText !== null ||
+      question.explanation !== null ||
+      (question.type === "SINGLE_CHOICE" && question.guessWord !== null) ||
+      "accepted" in question ||
+      "hints" in question,
   );
   if (leaked.length > 0) die(`До ответа раскрыты правильные ответы в ${leaked.length} вопросах`);
-  pass("isCorrect/correctOptionId/explanation пустые");
+  pass("isCorrect/correctOptionId/correctText/explanation пустые, секретов нет");
 
   step("Ответы проверяются сервером");
   let correctCount = 0;
@@ -232,6 +236,12 @@ async function main() {
     const feedback = await readJson(answerResponse);
     if (typeof feedback?.data?.isCorrect !== "boolean") {
       die("Ответ без серверной проверки: нет isCorrect");
+    }
+    if (question.type === "SINGLE_CHOICE" && feedback.data.correctText !== null) {
+      die("У обычного вопроса в ответе появился correctText");
+    }
+    if (feedback.data.guessWord !== null) {
+      die("У обычного вопроса в ответе появился блок guessWord");
     }
     if (feedback.data.isCorrect) correctCount += 1;
   }

@@ -2,6 +2,11 @@
 
 import { Button } from "@/components/ui/Button";
 import type { AttemptState } from "@/lib/attempts/service";
+import {
+  GUESS_WORD_HINT_PENALTY,
+  GUESS_WORD_MIN_XP,
+  guessWordAttemptXp,
+} from "@/lib/questions/guessWord";
 import { cn } from "@/lib/utils/cn";
 
 type GuessWordView = NonNullable<AttemptState["questions"][number]["guessWord"]>;
@@ -46,8 +51,10 @@ export function GuessWordField({
             Попытка {attemptNumber} из {guessWord.attemptsAllowed}
           </p>
           <p className="text-base leading-relaxed text-ink-soft">
-            С первой попытки — до 10 баллов, со второй — до 6. Каждая подсказка снимает 2 балла, но
-            не меньше 2 баллов останется.
+            С первой попытки — до {guessWordAttemptXp(1, false)} баллов, со второй — до{" "}
+            {guessWordAttemptXp(2, false)}. Если вопрос пора повторить, награда немного выше. Каждая
+            подсказка снимает {GUESS_WORD_HINT_PENALTY} балла, но не меньше {GUESS_WORD_MIN_XP}{" "}
+            баллов останется.
           </p>
         </div>
       ) : null}
@@ -64,7 +71,7 @@ export function GuessWordField({
             ))}
           </ul>
           <p className="text-base text-ink-soft">
-            Списано за подсказки: {guessWord.hintsUsed * 2}.
+            Списано за подсказки: {guessWord.hintsUsed * GUESS_WORD_HINT_PENALTY}.
           </p>
         </div>
       ) : null}

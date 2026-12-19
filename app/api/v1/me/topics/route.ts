@@ -1,8 +1,12 @@
 import { z } from "zod";
 
 import { formatValidationError } from "@/lib/auth/schemas";
-import { getCurrentUser } from "@/lib/auth/currentUser";
-import { handleRouteError, readJsonBody, rejectCrossOrigin } from "@/lib/auth/api";
+import {
+  handleRouteError,
+  readJsonBody,
+  rejectCrossOrigin,
+  requireApiUser,
+} from "@/lib/auth/api";
 import { fail, noContent, ok } from "@/lib/http/json";
 import { getRequestId } from "@/lib/http/requestId";
 import {
@@ -21,8 +25,9 @@ const topicsSchema = z.object({
 /** GET /api/v1/me/topics — вычисленные темы и настройка подбора. */
 export async function GET(request: Request) {
   const requestId = getRequestId(request);
-  const user = await getCurrentUser();
-  if (!user) return fail("unauthorized", "Нужно войти в аккаунт.", { requestId, status: 401 });
+  const auth = await requireApiUser(requestId, "me.topics", "Нужно войти в аккаунт.");
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
 
   try {
     return ok(await getTopicAffinitySummary(user.id), { requestId });
@@ -38,8 +43,9 @@ export async function PATCH(request: Request) {
   const originError = rejectCrossOrigin(request, requestId);
   if (originError) return originError;
 
-  const user = await getCurrentUser();
-  if (!user) return fail("unauthorized", "Нужно войти в аккаунт.", { requestId, status: 401 });
+  const auth = await requireApiUser(requestId, "me.topics", "Нужно войти в аккаунт.");
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
 
   const bodyResult = await readJsonBody(request, requestId);
   if (!bodyResult.ok) return bodyResult.response;
@@ -69,8 +75,9 @@ export async function DELETE(request: Request) {
   const originError = rejectCrossOrigin(request, requestId);
   if (originError) return originError;
 
-  const user = await getCurrentUser();
-  if (!user) return fail("unauthorized", "Нужно войти в аккаунт.", { requestId, status: 401 });
+  const auth = await requireApiUser(requestId, "me.topics", "Нужно войти в аккаунт.");
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
 
   try {
     await resetTopicAffinities(user.id);
