@@ -12,7 +12,8 @@ export const revalidate = 0;
 
 export const metadata: Metadata = {
   title: "Тесты",
-  description: "Выберите раздел и тему: история, кино, литература, природа, наука и кругозор.",
+  description:
+    "Выберите раздел и тему: СССР, история, кино, литература, природа, наука и кругозор.",
 };
 
 export default async function TestsPage() {
