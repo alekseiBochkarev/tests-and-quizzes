@@ -78,6 +78,11 @@ jobs:
       - name: Apply migrations to quiz_test
         run: npm run db:deploy
 
+      # Интеграционные тесты (QA-01) идут на чистой quiz_test до сида и e2e:
+      # они создают свои фикстуры и удаляют их после прогона.
+      - name: Integration tests
+        run: npm run test:integration
+
       - name: Seed demo content
         run: npm run db:seed
 
