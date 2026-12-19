@@ -50,6 +50,9 @@ jobs:
       - name: Validate staging compose
         run: docker compose --env-file .env.staging.example -f docker-compose.staging.yml config > /dev/null
 
+      - name: Validate production compose
+        run: docker compose --env-file .env.production.example -f docker-compose.prod.yml config > /dev/null
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:

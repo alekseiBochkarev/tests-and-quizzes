@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { AttemptMode, AttemptStatus, ContentStatus } from "@/lib/generated/prisma/enums";
+import { AttemptMode, AttemptStatus, ContentStatus, QuestionType } from "@/lib/generated/prisma/enums";
 import type { AttemptMode as AttemptModeType } from "@/lib/generated/prisma/enums";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { nextQuestionProgress } from "@/lib/progress/mastery";
@@ -15,6 +15,20 @@ import {
 } from "@/lib/progress/stats";
 import { dateFromKey, localDateKey } from "@/lib/progress/time";
 import { getAffinityScores, rebuildTopicAffinities } from "@/lib/topics/personalization";
+import {
+  GUESS_WORD_HINT_PENALTY,
+  GUESS_WORD_MIN_XP,
+  fallbackHint,
+  guessWordAttemptXp,
+  guessWordView,
+  guessWordXp,
+  looksLikeLatinLayout,
+  matchesAccepted,
+  parseGuessWordPayload,
+  parseGuessWordState,
+  type GuessWordState,
+  type GuessWordView,
+} from "@/lib/questions/guessWord";
 
 /**
  * Тренировки: создание попытки, ответы, завершение и разбор.
@@ -248,6 +262,9 @@ export async function createAttempt(
         OR: [{ nextReviewAt: { lte: now } }, { masteryLevel: { lte: 2 } }],
         question: {
           status: ContentStatus.PUBLISHED,
+          // Повторение — только обычные вопросы: «Угадайте слово» живёт
+          // отдельным выпуском и не смешивается с тренировками (LRN-07).
+          type: QuestionType.SINGLE_CHOICE,
           ...(topicId ? { topicId } : {}),
         },
       },
@@ -287,7 +304,13 @@ export async function createAttempt(
       topicId = topic.id;
 
       const questions = await prisma.question.findMany({
-        where: { topicId: topic.id, status: ContentStatus.PUBLISHED },
+        where: {
+          topicId: topic.id,
+          status: ContentStatus.PUBLISHED,
+          // Тренировка по теме не смешивается с форматами вроде «Угадайте
+          // слово»: они выходят отдельными выпусками (LRN-07).
+          type: QuestionType.SINGLE_CHOICE,
+        },
         select: { id: true },
       });
       questionIds = questions.map((question) => question.id);
@@ -303,6 +326,7 @@ export async function createAttempt(
       const questions = await prisma.question.findMany({
         where: {
           status: ContentStatus.PUBLISHED,
+          type: QuestionType.SINGLE_CHOICE,
           topic: { categoryId: category.id, status: ContentStatus.PUBLISHED },
         },
         select: { id: true },
@@ -340,6 +364,8 @@ export async function createAttempt(
 export type AttemptQuestionPayload = {
   id: string;
   order: number;
+  /** Формат вопроса: обычный выбор или свободный ввод (LRN-07). */
+  type: "SINGLE_CHOICE" | "GUESS_WORD";
   text: string;
   options: Array<{ id: string; text: string; order: number }>;
   answered: boolean;
@@ -353,6 +379,10 @@ export type AttemptQuestionPayload = {
   imageLicense: string | null;
   imageSource: string | null;
   xpAwarded: number;
+  /** Верное слово после ответа; до ответа `null`. */
+  correctText: string | null;
+  /** Состояние «Угадайте слово»; `null` у обычного вопроса. */
+  guessWord: GuessWordView | null;
 };
 
 export type AttemptState = {
@@ -390,7 +420,7 @@ export async function getAttemptState(
         orderBy: { order: "asc" },
         include: {
           question: {
-            include: { options: { orderBy: { order: "asc" } } },
+            include: { options: { orderBy: { order: "asc" } }, answer: true },
           },
         },
       },
@@ -406,6 +436,7 @@ export async function getAttemptState(
     return {
       id: answer.questionId,
       order: answer.order,
+      type: answer.question.type,
       text: answer.question.text,
       options: answer.question.options.map((option) => ({
         id: option.id,
@@ -422,6 +453,17 @@ export async function getAttemptState(
       imageLicense: answer.question.imageLicense,
       imageSource: answer.question.imageSource,
       xpAwarded: answer.xpAwarded,
+      correctText:
+        answered && answer.question.type === QuestionType.GUESS_WORD
+          ? (answer.question.answer?.accepted[0] ?? null)
+          : null,
+      guessWord:
+        answer.question.type === QuestionType.GUESS_WORD
+          ? guessWordView(
+              parseGuessWordPayload(answer.question.payload),
+              parseGuessWordState(answer.answerPayload),
+            )
+          : null,
     };
   });
 
@@ -451,6 +493,8 @@ export async function getAttemptState(
 export type AnswerFeedback = {
   isCorrect: boolean;
   correctOptionId: string | null;
+  /** Верное слово для показа после ответа; `null` у обычного вопроса. */
+  correctText: string | null;
   explanation: string;
   xpAwarded: number;
   masteryLevel: number;
@@ -459,6 +503,12 @@ export type AnswerFeedback = {
   correctCount: number;
   questionCount: number;
   alreadyAnswered: boolean;
+  /** Итог по вопросу: `false` — можно попробовать ещё раз. */
+  resolved: boolean;
+  /** Мягкое замечание, не влияющее на попытку (например, раскладка). */
+  notice: string | null;
+  /** Состояние «Угадайте слово»; `null` у обычного вопроса. */
+  guessWord: GuessWordView | null;
 };
 
 type AttemptForAnswer = Prisma.AttemptGetPayload<{
@@ -484,27 +534,351 @@ function storedFeedback(
     isCorrect: boolean | null;
     xpAwarded: number;
     questionId: string;
+    answerPayload?: unknown;
   },
-  options: Array<{ id: string; isCorrect: boolean }>,
-  explanation: string,
+  question: {
+    type: QuestionType;
+    payload: unknown;
+    explanation: string;
+    options: Array<{ id: string; isCorrect: boolean }>;
+    answer: { accepted: string[]; hints: string[] } | null;
+  },
   masteryLevel: number,
 ): Pick<
   AnswerFeedback,
-  "isCorrect" | "correctOptionId" | "explanation" | "xpAwarded" | "masteryLevel"
+  | "isCorrect"
+  | "correctOptionId"
+  | "correctText"
+  | "explanation"
+  | "xpAwarded"
+  | "masteryLevel"
+  | "resolved"
+  | "notice"
+  | "guessWord"
 > {
+  const isGuessWord = question.type === QuestionType.GUESS_WORD;
+
   return {
     isCorrect: answer.isCorrect ?? false,
-    correctOptionId: options.find((option) => option.isCorrect)?.id ?? null,
-    explanation,
+    correctOptionId: question.options.find((option) => option.isCorrect)?.id ?? null,
+    correctText: isGuessWord ? (question.answer?.accepted[0] ?? null) : null,
+    explanation: question.explanation,
     xpAwarded: answer.xpAwarded,
     masteryLevel,
+    resolved: true,
+    notice: null,
+    guessWord: isGuessWord
+      ? guessWordView(
+          parseGuessWordPayload(question.payload),
+          parseGuessWordState(answer.answerPayload),
+        )
+      : null,
   };
 }
+
+type QuestionForAnswer = Prisma.QuestionGetPayload<{
+  include: { options: true; answer: true };
+}>;
+
+type AttemptAnswerRow = Prisma.AttemptAnswerGetPayload<object>;
+
+function guessWordStorage(state: GuessWordState): Prisma.InputJsonValue {
+  return { attempts: state.attempts, hints: state.hints };
+}
+
+function storedAnswerFeedback(
+  answer: AttemptAnswerRow,
+  question: QuestionForAnswer,
+  attempt: AttemptForAnswer,
+  currentProgress: Prisma.QuestionProgressGetPayload<object> | null,
+): AnswerFeedback {
+  return {
+    ...storedFeedback(answer, question, currentProgress?.masteryLevel ?? 0),
+    nextReviewAt: currentProgress?.nextReviewAt ?? null,
+    answeredCount: attempt.answeredCount,
+    correctCount: attempt.correctCount,
+    questionCount: attempt.questionCount,
+    alreadyAnswered: true,
+  };
+}
+
+type ClaimAnswerInput = {
+  tx: Prisma.TransactionClient;
+  attempt: AttemptForAnswer;
+  userId: string;
+  questionId: string;
+  answerId: string;
+  isCorrect: boolean;
+  xpAwarded: number;
+  wasDue: boolean;
+  now: Date;
+  selectedOptionId: string | null;
+  answerPayload?: Prisma.InputJsonValue;
+  questionVersion: number;
+  currentProgress: Prisma.QuestionProgressGetPayload<object> | null;
+};
+
+/**
+ * Фиксирует итог по вопросу ровно один раз: освоение, баллы, статистику и
+ * активность дня. `null` означает, что ответ уже закрыт параллельным запросом.
+ */
+async function claimResolvedAnswer(input: ClaimAnswerInput): Promise<{
+  masteryLevel: number;
+  nextReviewAt: Date | null;
+  answeredCount: number;
+  correctCount: number;
+} | null> {
+  const { tx, attempt, userId, questionId, isCorrect, xpAwarded, wasDue, now } = input;
+  const next = nextQuestionProgress(input.currentProgress ?? undefined, { isCorrect, now });
+
+  const claimed = await tx.attemptAnswer.updateMany({
+    where: { id: input.answerId, answeredAt: null },
+    data: {
+      selectedOptionId: input.selectedOptionId,
+      isCorrect,
+      answeredAt: now,
+      questionVersion: input.questionVersion,
+      xpAwarded,
+      wasDue,
+      ...(input.answerPayload === undefined ? {} : { answerPayload: input.answerPayload }),
+    },
+  });
+
+  if (claimed.count === 0) return null;
+
+  await tx.questionProgress.upsert({
+    where: { userId_questionId: { userId, questionId } },
+    create: {
+      userId,
+      questionId,
+      seenCount: next.seenCount,
+      correctCount: next.correctCount,
+      wrongCount: next.wrongCount,
+      correctStreak: next.correctStreak,
+      attemptsWithCorrect: next.attemptsWithCorrect,
+      masteryLevel: next.masteryLevel,
+      reviewStage: next.reviewStage,
+      lastResult: isCorrect,
+      lastSeenAt: next.lastSeenAt,
+      nextReviewAt: next.nextReviewAt,
+    },
+    update: {
+      seenCount: next.seenCount,
+      correctCount: next.correctCount,
+      wrongCount: next.wrongCount,
+      correctStreak: next.correctStreak,
+      attemptsWithCorrect: next.attemptsWithCorrect,
+      masteryLevel: next.masteryLevel,
+      reviewStage: next.reviewStage,
+      lastResult: isCorrect,
+      lastSeenAt: next.lastSeenAt,
+      nextReviewAt: next.nextReviewAt,
+    },
+  });
+
+  const updatedAttempt = await tx.attempt.update({
+    where: { id: attempt.id },
+    data: {
+      answeredCount: { increment: 1 },
+      correctCount: { increment: isCorrect ? 1 : 0 },
+      score: { increment: isCorrect ? 1 : 0 },
+      xpEarned: { increment: xpAwarded },
+    },
+    select: { answeredCount: true, correctCount: true },
+  });
+
+  const stats = await tx.userStats.upsert({
+    where: { userId },
+    create: {
+      userId,
+      xp: xpAwarded,
+      totalAnswered: 1,
+      totalCorrect: isCorrect ? 1 : 0,
+      timezone: attempt.user.timezone,
+    },
+    update: {
+      xp: { increment: xpAwarded },
+      totalAnswered: { increment: 1 },
+      totalCorrect: { increment: isCorrect ? 1 : 0 },
+    },
+  });
+
+  await tx.userStats.update({
+    where: { userId },
+    data: { level: levelForXp(stats.xp) },
+  });
+
+  const activityDate = dateFromKey(localDateKey(now, attempt.user.timezone));
+  await tx.dailyActivity.upsert({
+    where: { userId_date: { userId, date: activityDate } },
+    create: {
+      userId,
+      date: activityDate,
+      xp: xpAwarded,
+      answered: 1,
+      correct: isCorrect ? 1 : 0,
+    },
+    update: {
+      xp: { increment: xpAwarded },
+      answered: { increment: 1 },
+      correct: { increment: isCorrect ? 1 : 0 },
+    },
+  });
+
+  return {
+    masteryLevel: next.masteryLevel,
+    nextReviewAt: next.nextReviewAt,
+    answeredCount: updatedAttempt.answeredCount,
+    correctCount: updatedAttempt.correctCount,
+  };
+}
+
+/**
+ * Ход в «Угадайте слово»: проверка слова, расход попытки и баллы.
+ *
+ * Пока попытки не кончились и слово не угадано, вопрос остаётся открытым:
+ * прогресс и баллы не начисляются, но введённое слово сохраняется, чтобы
+ * человек видел, что уже пробовал.
+ */
+async function submitGuessWord(input: {
+  tx: Prisma.TransactionClient;
+  attempt: AttemptForAnswer;
+  userId: string;
+  answer: AttemptAnswerRow;
+  question: QuestionForAnswer;
+  currentProgress: Prisma.QuestionProgressGetPayload<object> | null;
+  text: string;
+}): Promise<AnswerFeedback> {
+  const { tx, attempt, userId, answer, question, currentProgress } = input;
+  const payload = parseGuessWordPayload(question.payload);
+  const state = parseGuessWordState(answer.answerPayload);
+  const accepted = question.answer?.accepted ?? [];
+  const text = input.text.trim();
+
+  if (accepted.length === 0) {
+    throw new AttemptError("question_not_configured", 500, "У этого вопроса не задан ответ.");
+  }
+  if (!text) {
+    throw new AttemptError("invalid_answer", 400, "Введите слово.");
+  }
+  if (text.length > 200) {
+    throw new AttemptError("invalid_answer", 400, "Слишком длинный ответ.");
+  }
+
+  const base = {
+    correctOptionId: null,
+    correctText: null,
+    xpAwarded: 0,
+    masteryLevel: currentProgress?.masteryLevel ?? 0,
+    nextReviewAt: currentProgress?.nextReviewAt ?? null,
+    answeredCount: attempt.answeredCount,
+    correctCount: attempt.correctCount,
+    questionCount: attempt.questionCount,
+    alreadyAnswered: false,
+    guessWord: guessWordView(payload, state),
+  };
+
+  // Латинская раскладка — не ошибка знания: попытку не тратим.
+  if (looksLikeLatinLayout(text, accepted)) {
+    return {
+      ...base,
+      isCorrect: false,
+      explanation: "",
+      resolved: false,
+      notice:
+        "Похоже, включена английская раскладка. Переключитесь на русскую и попробуйте снова — попытка не потрачена.",
+    };
+  }
+
+  const isCorrect = matchesAccepted(text, accepted);
+  const nextState: GuessWordState = {
+    attempts: [...state.attempts, { text, isCorrect }],
+    hints: state.hints,
+  };
+  const resolved = isCorrect || nextState.attempts.length >= payload.attempts;
+  const now = new Date();
+
+  if (!resolved) {
+    const saved = await tx.attemptAnswer.updateMany({
+      where: { id: answer.id, answeredAt: null },
+      data: { answerPayload: guessWordStorage(nextState) },
+    });
+
+    // Параллельный запрос уже закрыл вопрос: показываем сохранённый итог,
+    // а не «осталась ещё попытка».
+    if (saved.count === 0) {
+      const fresh = await tx.attemptAnswer.findUnique({ where: { id: answer.id } });
+      return storedAnswerFeedback(fresh ?? answer, question, attempt, currentProgress);
+    }
+
+    return {
+      ...base,
+      isCorrect: false,
+      explanation: "",
+      resolved: false,
+      notice: null,
+      guessWord: guessWordView(payload, nextState),
+    };
+  }
+
+  const wasDue =
+    currentProgress?.nextReviewAt !== null &&
+    currentProgress?.nextReviewAt !== undefined &&
+    currentProgress.nextReviewAt.getTime() <= now.getTime();
+  const baseXp = isCorrect ? guessWordAttemptXp(nextState.attempts.length, wasDue) : GUESS_WORD_MIN_XP;
+  const xpAwarded = guessWordXp(baseXp, nextState.hints.length);
+
+  const claimed = await claimResolvedAnswer({
+    tx,
+    attempt,
+    userId,
+    questionId: question.id,
+    answerId: answer.id,
+    isCorrect,
+    xpAwarded,
+    wasDue,
+    now,
+    selectedOptionId: null,
+    answerPayload: guessWordStorage(nextState),
+    questionVersion: question.version,
+    currentProgress,
+  });
+
+  if (!claimed) {
+    const fresh = await tx.attemptAnswer.findUnique({ where: { id: answer.id } });
+    return storedAnswerFeedback(fresh ?? answer, question, attempt, currentProgress);
+  }
+
+  return {
+    isCorrect,
+    correctOptionId: null,
+    correctText: accepted[0] ?? null,
+    explanation: question.explanation,
+    xpAwarded,
+    masteryLevel: claimed.masteryLevel,
+    nextReviewAt: claimed.nextReviewAt,
+    answeredCount: claimed.answeredCount,
+    correctCount: claimed.correctCount,
+    questionCount: attempt.questionCount,
+    alreadyAnswered: false,
+    resolved: true,
+    notice: null,
+    guessWord: guessWordView(payload, nextState),
+  };
+}
+
+export type AnswerInput = {
+  questionId: string;
+  /** Обычный вопрос: выбранный вариант. */
+  optionId?: string;
+  /** «Угадайте слово»: введённое слово. */
+  text?: string;
+};
 
 export async function answerQuestion(
   attemptId: string,
   userId: string,
-  input: { questionId: string; optionId: string },
+  input: AnswerInput,
 ): Promise<AnswerFeedback> {
   return prisma.$transaction(async (tx) => {
     const attempt = await loadAttemptForAnswer(tx, attemptId, userId);
@@ -519,7 +893,7 @@ export async function answerQuestion(
 
     const question = await tx.question.findUnique({
       where: { id: input.questionId },
-      include: { options: true },
+      include: { options: true, answer: true },
     });
 
     if (!question) throw new AttemptError("question_not_found", 404, "Вопрос не найден.");
@@ -529,23 +903,27 @@ export async function answerQuestion(
     });
 
     if (answer.answeredAt !== null) {
-      return {
-        ...storedFeedback(
-          answer,
-          question.options,
-          question.explanation,
-          currentProgress?.masteryLevel ?? 0,
-        ),
-        nextReviewAt: currentProgress?.nextReviewAt ?? null,
-        answeredCount: attempt.answeredCount,
-        correctCount: attempt.correctCount,
-        questionCount: attempt.questionCount,
-        alreadyAnswered: true,
-      };
+      return storedAnswerFeedback(answer, question, attempt, currentProgress);
     }
 
     if (attempt.status !== AttemptStatus.IN_PROGRESS) {
       throw new AttemptError("attempt_closed", 409, "Эта тренировка уже завершена.");
+    }
+
+    if (question.type === QuestionType.GUESS_WORD) {
+      return submitGuessWord({
+        tx,
+        attempt,
+        userId,
+        answer,
+        question,
+        currentProgress,
+        text: input.text ?? "",
+      });
+    }
+
+    if (!input.optionId) {
+      throw new AttemptError("invalid_option", 400, "Выберите один из предложенных вариантов.");
     }
 
     const selectedOption = question.options.find((option) => option.id === input.optionId);
@@ -559,129 +937,123 @@ export async function answerQuestion(
       currentProgress?.nextReviewAt !== null &&
       currentProgress?.nextReviewAt !== undefined &&
       currentProgress.nextReviewAt.getTime() <= now.getTime();
-
-    const next = nextQuestionProgress(currentProgress ?? undefined, { isCorrect, now });
     const xpAwarded = xpForAnswer(isCorrect, wasDue);
 
-    const claimed = await tx.attemptAnswer.updateMany({
-      where: { id: answer.id, answeredAt: null },
-      data: {
-        selectedOptionId: selectedOption.id,
-        isCorrect,
-        answeredAt: now,
-        questionVersion: question.version,
-        xpAwarded,
-        wasDue,
-      },
+    const claimed = await claimResolvedAnswer({
+      tx,
+      attempt,
+      userId,
+      questionId: input.questionId,
+      answerId: answer.id,
+      isCorrect,
+      xpAwarded,
+      wasDue,
+      now,
+      selectedOptionId: selectedOption.id,
+      questionVersion: question.version,
+      currentProgress,
     });
 
-    if (claimed.count === 0) {
+    if (!claimed) {
       const fresh = await tx.attemptAnswer.findUnique({ where: { id: answer.id } });
-      return {
-        ...storedFeedback(
-          fresh ?? answer,
-          question.options,
-          question.explanation,
-          currentProgress?.masteryLevel ?? 0,
-        ),
-        nextReviewAt: currentProgress?.nextReviewAt ?? null,
-        answeredCount: attempt.answeredCount,
-        correctCount: attempt.correctCount,
-        questionCount: attempt.questionCount,
-        alreadyAnswered: true,
-      };
+      return storedAnswerFeedback(fresh ?? answer, question, attempt, currentProgress);
     }
-
-    await tx.questionProgress.upsert({
-      where: { userId_questionId: { userId, questionId: input.questionId } },
-      create: {
-        userId,
-        questionId: input.questionId,
-        seenCount: next.seenCount,
-        correctCount: next.correctCount,
-        wrongCount: next.wrongCount,
-        correctStreak: next.correctStreak,
-        attemptsWithCorrect: next.attemptsWithCorrect,
-        masteryLevel: next.masteryLevel,
-        reviewStage: next.reviewStage,
-        lastResult: isCorrect,
-        lastSeenAt: next.lastSeenAt,
-        nextReviewAt: next.nextReviewAt,
-      },
-      update: {
-        seenCount: next.seenCount,
-        correctCount: next.correctCount,
-        wrongCount: next.wrongCount,
-        correctStreak: next.correctStreak,
-        attemptsWithCorrect: next.attemptsWithCorrect,
-        masteryLevel: next.masteryLevel,
-        reviewStage: next.reviewStage,
-        lastResult: isCorrect,
-        lastSeenAt: next.lastSeenAt,
-        nextReviewAt: next.nextReviewAt,
-      },
-    });
-
-    const updatedAttempt = await tx.attempt.update({
-      where: { id: attempt.id },
-      data: {
-        answeredCount: { increment: 1 },
-        correctCount: { increment: isCorrect ? 1 : 0 },
-        score: { increment: isCorrect ? 1 : 0 },
-        xpEarned: { increment: xpAwarded },
-      },
-      select: { answeredCount: true, correctCount: true },
-    });
-
-    const stats = await tx.userStats.upsert({
-      where: { userId },
-      create: {
-        userId,
-        xp: xpAwarded,
-        totalAnswered: 1,
-        totalCorrect: isCorrect ? 1 : 0,
-        timezone: attempt.user.timezone,
-      },
-      update: {
-        xp: { increment: xpAwarded },
-        totalAnswered: { increment: 1 },
-        totalCorrect: { increment: isCorrect ? 1 : 0 },
-      },
-    });
-
-    await tx.userStats.update({
-      where: { userId },
-      data: { level: levelForXp(stats.xp) },
-    });
-
-    const activityDate = dateFromKey(localDateKey(now, attempt.user.timezone));
-    await tx.dailyActivity.upsert({
-      where: { userId_date: { userId, date: activityDate } },
-      create: {
-        userId,
-        date: activityDate,
-        xp: xpAwarded,
-        answered: 1,
-        correct: isCorrect ? 1 : 0,
-      },
-      update: {
-        xp: { increment: xpAwarded },
-        answered: { increment: 1 },
-        correct: { increment: isCorrect ? 1 : 0 },
-      },
-    });
 
     return {
       isCorrect,
       correctOptionId: question.options.find((option) => option.isCorrect)?.id ?? null,
+      correctText: null,
       explanation: question.explanation,
       xpAwarded,
-      masteryLevel: next.masteryLevel,
-      nextReviewAt: next.nextReviewAt,
-      answeredCount: updatedAttempt.answeredCount,
-      correctCount: updatedAttempt.correctCount,
+      masteryLevel: claimed.masteryLevel,
+      nextReviewAt: claimed.nextReviewAt,
+      answeredCount: claimed.answeredCount,
+      correctCount: claimed.correctCount,
       questionCount: attempt.questionCount,
       alreadyAnswered: false,
+      resolved: true,
+      notice: null,
+      guessWord: null,
+    };
+  });
+}
+
+export type GuessWordHintResult = {
+  hint: string;
+  hintsUsed: number;
+  hintsAllowed: number;
+  /** Сколько баллов снимает эта подсказка. */
+  xpPenalty: number;
+};
+
+/**
+ * Выдаёт следующую подсказку. Подсказки платные: каждая снимает баллы, поэтому
+ * выдаются только по явному запросу и по одной.
+ */
+export async function revealGuessWordHint(
+  attemptId: string,
+  userId: string,
+  questionId: string,
+): Promise<GuessWordHintResult> {
+  return prisma.$transaction(async (tx) => {
+    const attempt = await loadAttemptForAnswer(tx, attemptId, userId);
+
+    if (attempt.status !== AttemptStatus.IN_PROGRESS) {
+      throw new AttemptError("attempt_closed", 409, "Эта тренировка уже завершена.");
+    }
+
+    const answer = await tx.attemptAnswer.findUnique({
+      where: { attemptId_questionId: { attemptId, questionId } },
+    });
+
+    if (!answer) {
+      throw new AttemptError("question_not_in_attempt", 404, "Этот вопрос не входит в тренировку.");
+    }
+    if (answer.answeredAt !== null) {
+      throw new AttemptError("already_answered", 409, "На этот вопрос уже дан ответ.");
+    }
+
+    const question = await tx.question.findUnique({
+      where: { id: questionId },
+      include: { answer: true },
+    });
+
+    if (question?.type !== QuestionType.GUESS_WORD || !question.answer) {
+      throw new AttemptError("unsupported_format", 400, "У этого вопроса нет подсказок.");
+    }
+
+    const payload = parseGuessWordPayload(question.payload);
+    const state = parseGuessWordState(answer.answerPayload);
+    if (state.hints.length >= payload.hints) {
+      throw new AttemptError("hints_exhausted", 409, "Больше подсказок нет.");
+    }
+
+    const index = state.hints.length;
+    const hint =
+      question.answer.hints[index] ?? fallbackHint(index, question.answer.accepted) ?? null;
+    if (!hint) {
+      throw new AttemptError("hints_exhausted", 409, "Больше подсказок нет.");
+    }
+
+    const nextState: GuessWordState = {
+      attempts: state.attempts,
+      hints: [...state.hints, hint],
+    };
+
+    const updated = await tx.attemptAnswer.updateMany({
+      where: { id: answer.id, answeredAt: null },
+      data: { answerPayload: guessWordStorage(nextState) },
+    });
+
+    if (updated.count === 0) {
+      throw new AttemptError("already_answered", 409, "На этот вопрос уже дан ответ.");
+    }
+
+    return {
+      hint,
+      hintsUsed: nextState.hints.length,
+      hintsAllowed: payload.hints,
+      xpPenalty: GUESS_WORD_HINT_PENALTY,
     };
   });
 }
@@ -709,6 +1081,7 @@ export type AttemptResult = {
     questionId: string;
     question: string;
     topic: string;
+    type: "SINGLE_CHOICE" | "GUESS_WORD";
     selectedAnswer: string | null;
     correctAnswer: string;
     explanation: string;
@@ -732,10 +1105,12 @@ export async function getAttemptResult(
           question: {
             select: {
               id: true,
+              type: true,
               text: true,
               explanation: true,
               topic: { select: { title: true } },
               options: { select: { id: true, text: true, isCorrect: true } },
+              answer: { select: { accepted: true } },
             },
           },
         },
@@ -756,15 +1131,30 @@ export async function getAttemptResult(
     topicMap.set(topicTitle, entry);
 
     if (answer.isCorrect === false) {
-      const correctOption = answer.question.options.find((option) => option.isCorrect);
-      mistakes.push({
-        questionId: answer.question.id,
-        question: answer.question.text,
-        topic: topicTitle,
-        selectedAnswer: answer.selectedOption?.text ?? null,
-        correctAnswer: correctOption?.text ?? "—",
-        explanation: answer.question.explanation,
-      });
+      if (answer.question.type === QuestionType.GUESS_WORD) {
+        // В «Угадайте слово» показываем последнюю попытку и загаданное слово.
+        const state = parseGuessWordState(answer.answerPayload);
+        mistakes.push({
+          questionId: answer.question.id,
+          question: answer.question.text,
+          topic: topicTitle,
+          type: "GUESS_WORD",
+          selectedAnswer: state.attempts.at(-1)?.text ?? null,
+          correctAnswer: answer.question.answer?.accepted[0] ?? "—",
+          explanation: answer.question.explanation,
+        });
+      } else {
+        const correctOption = answer.question.options.find((option) => option.isCorrect);
+        mistakes.push({
+          questionId: answer.question.id,
+          question: answer.question.text,
+          topic: topicTitle,
+          type: "SINGLE_CHOICE",
+          selectedAnswer: answer.selectedOption?.text ?? null,
+          correctAnswer: correctOption?.text ?? "—",
+          explanation: answer.question.explanation,
+        });
+      }
     }
   }
 

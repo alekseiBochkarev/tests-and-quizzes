@@ -1,0 +1,153 @@
+# Production-окружение «Тестов и квизов» (OPS-02).
+#
+# Запуск только вместе с файлом окружения:
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d
+#
+# Отличия от staging (docker-compose.staging.yml):
+#   - нет basic auth и noindex: сайт открыт людям и поисковикам;
+#   - письма уходят через реальный SMTP (MAIL_TRANSPORT=smtp), Mailpit нет;
+#   - обязательные реквизиты оператора и утверждённые версии юридических
+#     документов проверяются при старте приложения (lib/env.ts);
+#   - ротация Docker-логов, чтобы диск не переполнился;
+#   - бэкапы и очистка гостей запускаются с хоста по cron (docs/ops/production.md).
+#
+# Секретов в файле нет: значения приходят из .env.production, который
+# в репозиторий не попадает.
+
+name: tests-quizzes-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app-environment: &app-environment
+  APP_ENV: production
+  APP_URL: https://${PROD_DOMAIN:?Задайте PROD_DOMAIN в .env.production}
+  DATABASE_URL: postgresql://quiz:${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env.production}@db:5432/quiz?schema=public
+  AUTH_SECRET: ${AUTH_SECRET:?Задайте AUTH_SECRET в .env.production}
+  # Приложение стоит за Caddy: без флага rate-limit увидит IP контейнера.
+  TRUST_PROXY: "true"
+  # В production допустим только реальный SMTP (MAIL_TRANSPORT=log запрещён).
+  MAIL_TRANSPORT: smtp
+  SMTP_HOST: ${SMTP_HOST:?Задайте SMTP_HOST в .env.production}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:?Задайте MAIL_FROM в .env.production}
+  # Реквизиты оператора и версии документов (ACC-04). В production заглушки
+  # и версии со словом draft не пройдут валидацию env.
+  LEGAL_OPERATOR_NAME: ${LEGAL_OPERATOR_NAME:?Задайте LEGAL_OPERATOR_NAME в .env.production}
+  LEGAL_OPERATOR_ADDRESS: ${LEGAL_OPERATOR_ADDRESS:-Российская Федерация}
+  LEGAL_CONTACT_EMAIL: ${LEGAL_CONTACT_EMAIL:?Задайте LEGAL_CONTACT_EMAIL в .env.production}
+  LEGAL_TERMS_VERSION: ${LEGAL_TERMS_VERSION:?Задайте LEGAL_TERMS_VERSION в .env.production}
+  LEGAL_PRIVACY_VERSION: ${LEGAL_PRIVACY_VERSION:?Задайте LEGAL_PRIVACY_VERSION в .env.production}
+  LEGAL_COOKIES_VERSION: ${LEGAL_COOKIES_VERSION:?Задайте LEGAL_COOKIES_VERSION в .env.production}
+  # Необязательные настройки: значения по умолчанию — как в .env.example.
+  AUTH_RL_REGISTER_PER_IP_H: ${AUTH_RL_REGISTER_PER_IP_H:-5}
+  GUEST_ATTEMPTS_PER_24H: ${GUEST_ATTEMPTS_PER_24H:-3}
+
+services:
+  db:
+    # Тег зафиксирован: production не должен неожиданно обновиться.
+    image: postgres:16.16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quiz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: quiz
+    volumes:
+      - pgdata-prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quiz -d quiz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *default-logging
+    networks:
+      - internal
+
+  migrate:
+    build:
+      context: .
+      target: tools
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - internal
+
+  app:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    logging: *default-logging
+    networks:
+      - internal
+
+  content:
+    profiles: ["content"]
+    build:
+      context: .
+      target: tools
+    command:
+      - node
+      - --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
+      - scripts/bootstrap-content.mjs
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    logging: *default-logging
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      PROD_DOMAIN: ${PROD_DOMAIN:?Задайте PROD_DOMAIN в .env.production}
+      ACME_EMAIL: ${ACME_EMAIL:?Задайте ACME_EMAIL в .env.production}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy-data-prod:/data
+      - caddy-config-prod:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - internal
+
+volumes:
+  pgdata-prod:
+  caddy-data-prod:
+  caddy-config-prod:
+
+networks:
+  internal:

@@ -47,6 +47,8 @@ enum ContentStatus {
 
 enum QuestionType {
   SINGLE_CHOICE
+  /// «Угадайте слово»: загадка и свободный ввод (LRN-07).
+  GUESS_WORD
 }
 
 enum AttemptMode {
@@ -219,12 +221,16 @@ model Question {
   isDemo       Boolean       @default(false)
   contentHash  String?
   version      Int           @default(1)
+  // Публичные настройки формата (например, число попыток и подсказок).
+  // Секретов здесь нет: принятые ответы лежат в QuestionAnswer.
+  payload      Json?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
   topic Topic @relation(fields: [topicId], references: [id], onDelete: Restrict)
 
   options        QuestionOption[]
+  answer         QuestionAnswer?
   attemptAnswers AttemptAnswer[]
   progress       QuestionProgress[]
   quizLinks      QuizQuestion[]
@@ -246,6 +252,20 @@ model QuestionOption {
 
   @@unique([questionId, order])
   @@index([questionId])
+}
+
+// Секретная часть вопроса нестандартного формата (LRN-07).
+// В публичную проекцию не попадает: иначе ответ утёк бы в браузер.
+model QuestionAnswer {
+  questionId String   @id
+  /// Принятые варианты после нормализации. Первый — образец для показа.
+  accepted   String[]
+  /// Подсказки по порядку: каждая выдаётся только по запросу.
+  hints      String[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
 }
 
 // Готовый выпуск: именованный набор 10–12 вопросов внутри темы.
@@ -358,6 +378,8 @@ model AttemptAnswer {
   xpAwarded        Int       @default(0)
   // Был ли вопрос просрочен на момент ответа (для бонуса повторения).
   wasDue           Boolean   @default(false)
+  // Ответ свободного ввода: история попыток и выданные подсказки (LRN-07).
+  answerPayload    Json?
 
   attempt        Attempt         @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   question       Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)

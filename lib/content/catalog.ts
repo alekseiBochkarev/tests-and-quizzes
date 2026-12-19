@@ -1,4 +1,4 @@
-import { ContentStatus } from "@/lib/generated/prisma/enums";
+import { ContentStatus, QuestionType } from "@/lib/generated/prisma/enums";
 import { prisma } from "@/lib/db";
 import { resolveTopicTheme, type TopicThemeKey } from "@/lib/ui/topicThemes";
 
@@ -102,6 +102,8 @@ export async function getTopicBySlug(
   themeKey: TopicThemeKey | null;
   category: { slug: string; title: string };
   questionCount: number;
+  /** Сколько опубликованных вопросов обычного формата: из них собирается тренировка. */
+  trainingQuestionCount: number;
   progress: CatalogTopic["progress"];
 } | null> {
   const topic = await prisma.topic.findFirst({
@@ -122,6 +124,12 @@ export async function getTopicBySlug(
       })
     : null;
 
+  // Тренировка собирается только из обычных вопросов: «Угадайте слово»
+  // выходит отдельным выпуском (LRN-07).
+  const trainingQuestionCount = await prisma.question.count({
+    where: { topicId: topic.id, status: ContentStatus.PUBLISHED, type: QuestionType.SINGLE_CHOICE },
+  });
+
   return {
     id: topic.id,
     slug: topic.slug,
@@ -130,6 +138,7 @@ export async function getTopicBySlug(
     themeKey: resolveTopicTheme(topic.slug, topic.themeKey),
     category: topic.category,
     questionCount: topic._count.questions,
+    trainingQuestionCount,
     progress: progress
       ? {
           progress: progress.progress,

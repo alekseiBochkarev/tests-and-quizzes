@@ -8,6 +8,19 @@ const MINIMAL = {
   APP_URL: "http://localhost:3000",
 };
 
+const PRODUCTION = {
+  ...MINIMAL,
+  APP_ENV: "production",
+  MAIL_TRANSPORT: "smtp",
+  SMTP_HOST: "smtp.example.org",
+  LEGAL_OPERATOR_NAME: "ИП Иванова Мария Петровна",
+  LEGAL_OPERATOR_ADDRESS: "г. Москва",
+  LEGAL_CONTACT_EMAIL: "support@tests.example.org",
+  LEGAL_TERMS_VERSION: "2026-12-19",
+  LEGAL_PRIVACY_VERSION: "2026-12-19",
+  LEGAL_COOKIES_VERSION: "2026-12-19",
+};
+
 describe("validateEnv", () => {
   it("применяет безопасные значения по умолчанию", () => {
     const env = validateEnv(MINIMAL);
@@ -57,21 +70,39 @@ describe("validateEnv", () => {
   });
 
   it("запрещает MAIL_TRANSPORT=log при APP_ENV=production", () => {
-    expect(() => validateEnv({ ...MINIMAL, APP_ENV: "production", MAIL_TRANSPORT: "log" })).toThrow(
+    expect(() => validateEnv({ ...PRODUCTION, MAIL_TRANSPORT: "log" })).toThrow(
       /MAIL_TRANSPORT=log/,
     );
   });
 
-  it("разрешает smtp в production", () => {
-    const env = validateEnv({
-      ...MINIMAL,
-      APP_ENV: "production",
-      MAIL_TRANSPORT: "smtp",
-      SMTP_HOST: "smtp.example.com",
-    });
+  it("разрешает полный production-набор с smtp и утверждёнными документами", () => {
+    const env = validateEnv(PRODUCTION);
 
     expect(env.APP_ENV).toBe("production");
     expect(env.MAIL_TRANSPORT).toBe("smtp");
+    expect(env.LEGAL_CONTACT_EMAIL).toBe("support@tests.example.org");
+    expect(env.LEGAL_TERMS_VERSION).toBe("2026-12-19");
+  });
+
+  it("запрещает черновики юридических документов в production", () => {
+    expect(() => validateEnv({ ...PRODUCTION, LEGAL_PRIVACY_VERSION: "2026-12-19-draft" })).toThrow(
+      /LEGAL_PRIVACY_VERSION.*draft/,
+    );
+  });
+
+  it("запрещает тестовые контакты и заглушку оператора в production", () => {
+    expect(() =>
+      validateEnv({ ...PRODUCTION, LEGAL_CONTACT_EMAIL: "support@example.com" }),
+    ).toThrow(/LEGAL_CONTACT_EMAIL/);
+    expect(() =>
+      validateEnv({ ...PRODUCTION, LEGAL_OPERATOR_NAME: "Владелец сайта «Тесты»" }),
+    ).toThrow(/LEGAL_OPERATOR_NAME/);
+  });
+
+  it("проверяет формат LEGAL_CONTACT_EMAIL", () => {
+    expect(() => validateEnv({ ...MINIMAL, LEGAL_CONTACT_EMAIL: "не-почта" })).toThrow(
+      /LEGAL_CONTACT_EMAIL/,
+    );
   });
 
   it("неизвестный APP_ENV — ошибка", () => {
@@ -92,12 +123,7 @@ describe("validateEnv", () => {
   });
 
   it("TRUST_PROXY по умолчанию выключен, в том числе в production", () => {
-    const env = validateEnv({
-      ...MINIMAL,
-      APP_ENV: "production",
-      MAIL_TRANSPORT: "smtp",
-      SMTP_HOST: "smtp.example.com",
-    });
+    const env = validateEnv(PRODUCTION);
 
     expect(env.TRUST_PROXY).toBe(false);
   });

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
 
+import { GuessWordField } from "@/components/attempts/GuessWordField";
 import { TopicMark } from "@/components/content/TopicArt";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -15,30 +16,48 @@ import { isTopicStageThemeKey, resolveTopicTheme } from "@/lib/ui/topicThemes";
 import { cn } from "@/lib/utils/cn";
 
 type Question = AttemptState["questions"][number];
+type GuessWordView = NonNullable<Question["guessWord"]>;
 
 type Feedback = {
   isCorrect: boolean;
+  /** Итог по вопросу: `false` — можно попробовать ещё раз. */
+  resolved: boolean;
   correctOptionId: string | null;
+  correctText: string | null;
   explanation: string | null;
   xpAwarded: number;
   masteryLevel?: number;
   answeredCount: number;
   correctCount: number;
+  /** Мягкое замечание, не влияющее на попытку (например, раскладка). */
+  notice: string | null;
+  guessWord: GuessWordView | null;
 };
 
 type ApiErrorBody = {
   error?: { message?: string };
 };
 
+type HintResponse = {
+  hint: string;
+  hintsUsed: number;
+  hintsAllowed: number;
+  xpPenalty: number;
+};
+
 function storedFeedback(question: Question): Feedback | null {
   if (!question.answered) return null;
   return {
     isCorrect: question.isCorrect === true,
+    resolved: true,
     correctOptionId: question.correctOptionId,
+    correctText: question.correctText,
     explanation: question.explanation,
     xpAwarded: question.xpAwarded,
     answeredCount: 0,
     correctCount: 0,
+    notice: null,
+    guessWord: question.guessWord,
   };
 }
 
@@ -60,6 +79,9 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
     return firstUnanswered === -1 ? Math.max(0, attempt.questions.length - 1) : firstUnanswered;
   });
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [hintLoading, setHintLoading] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(() => {
     const firstUnanswered = attempt.questions.findIndex((question) => !question.answered);
     if (firstUnanswered !== -1) return null;
@@ -72,6 +94,8 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
   const [error, setError] = useState<string | null>(null);
 
   const question = questions[currentIndex];
+  const isGuessWord = question?.type === "GUESS_WORD";
+  const guessWord = isGuessWord ? (question?.guessWord ?? null) : null;
   const total = questions.length;
   const title =
     attempt.mode === "DAILY"
@@ -85,16 +109,24 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
   const stageHead = isTopicStageThemeKey(theme);
 
   async function submitAnswer() {
-    if (!question || !selectedOptionId || feedback) return;
+    if (!question || feedback) return;
+
+    const isGuessWord = question.type === "GUESS_WORD";
+    if (isGuessWord ? !text.trim() : !selectedOptionId) return;
 
     setSubmitting(true);
     setError(null);
+    setNotice(null);
 
     try {
       const response = await fetch(`/api/v1/attempts/${attempt.id}/answers`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionId: question.id, optionId: selectedOptionId }),
+        body: JSON.stringify(
+          isGuessWord
+            ? { questionId: question.id, text: text.trim() }
+            : { questionId: question.id, optionId: selectedOptionId },
+        ),
       });
 
       if (!response.ok) {
@@ -107,28 +139,35 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
       };
       const next = payload.data;
 
-      setFeedback({
-        isCorrect: next.isCorrect,
-        correctOptionId: next.correctOptionId,
-        explanation: next.explanation,
-        xpAwarded: next.xpAwarded,
-        masteryLevel: next.masteryLevel,
-        answeredCount: next.answeredCount,
-        correctCount: next.correctCount,
-      });
       setAnsweredCount(next.answeredCount);
       setCorrectCount(next.correctCount);
+
+      // «Угадайте слово»: пока попытки не кончились, вопрос остаётся открытым.
+      if (isGuessWord && !next.resolved) {
+        setQuestions((current) =>
+          current.map((item, index) =>
+            index === currentIndex ? { ...item, guessWord: next.guessWord } : item,
+          ),
+        );
+        setText("");
+        setNotice(next.notice);
+        return;
+      }
+
+      setFeedback(next);
       setQuestions((current) =>
         current.map((item, index) =>
           index === currentIndex
             ? {
                 ...item,
                 answered: true,
-                selectedOptionId,
+                selectedOptionId: isGuessWord ? null : selectedOptionId,
                 isCorrect: next.isCorrect,
                 correctOptionId: next.correctOptionId,
+                correctText: next.correctText,
                 explanation: next.explanation,
                 xpAwarded: next.xpAwarded,
+                guessWord: next.guessWord,
               }
             : item,
         ),
@@ -140,12 +179,57 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
     }
   }
 
+  /** Подсказка в «Угадайте слово» выдаётся по одной и снимает баллы. */
+  async function revealHint() {
+    if (!question || question.type !== "GUESS_WORD" || feedback) return;
+
+    setHintLoading(true);
+    setError(null);
+
+    try {
+      const response = await fetch(`/api/v1/attempts/${attempt.id}/hints`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ questionId: question.id }),
+      });
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as ApiErrorBody | null;
+        throw new Error(payload?.error?.message ?? "Не удалось получить подсказку.");
+      }
+
+      const payload = (await response.json()) as { data: HintResponse };
+      const hint = payload.data;
+
+      setQuestions((current) =>
+        current.map((item, index) =>
+          index === currentIndex && item.guessWord
+            ? {
+                ...item,
+                guessWord: {
+                  ...item.guessWord,
+                  hintsUsed: hint.hintsUsed,
+                  revealedHints: [...item.guessWord.revealedHints, hint.hint],
+                },
+              }
+            : item,
+        ),
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось получить подсказку.");
+    } finally {
+      setHintLoading(false);
+    }
+  }
+
   function goNext() {
     const nextIndex = questions.findIndex((item, index) => index > currentIndex && !item.answered);
     const target = nextIndex === -1 ? Math.min(total - 1, currentIndex + 1) : nextIndex;
 
     setCurrentIndex(target);
     setSelectedOptionId(null);
+    setText("");
+    setNotice(null);
     setFeedback(null);
     setError(null);
   }
@@ -266,42 +350,56 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
             </figure>
           ) : null}
 
-          <fieldset className="space-y-3" disabled={Boolean(feedback) || submitting}>
-            <legend className="text-lg font-semibold text-ink">Выберите один вариант</legend>
+          {isGuessWord && guessWord ? (
+            <GuessWordField
+              questionId={question.id}
+              guessWord={guessWord}
+              text={text}
+              disabled={Boolean(feedback) || submitting}
+              submitting={submitting}
+              hintLoading={hintLoading}
+              onTextChange={setText}
+              onSubmit={() => void submitAnswer()}
+              onRevealHint={() => void revealHint()}
+            />
+          ) : (
+            <fieldset className="space-y-3" disabled={Boolean(feedback) || submitting}>
+              <legend className="text-lg font-semibold text-ink">Выберите один вариант</legend>
 
-            {question.options.map((option, optionIndex) => {
-              const selected = selectedOptionId === option.id;
-              const isCorrectOption = feedback && feedback.correctOptionId === option.id;
-              const isWrongSelection = feedback && selected && !feedback.isCorrect;
+              {question.options.map((option, optionIndex) => {
+                const selected = selectedOptionId === option.id;
+                const isCorrectOption = feedback && feedback.correctOptionId === option.id;
+                const isWrongSelection = feedback && selected && !feedback.isCorrect;
 
-              return (
-                <label
-                  key={option.id}
-                  className={cn(
-                    "flex min-h-14 cursor-pointer items-start gap-3 rounded-control border-2 px-4 py-3 text-lg leading-snug transition-colors",
-                    "border-line-strong bg-surface text-ink hover:bg-accent-soft",
-                    selected && !feedback && "border-accent bg-accent-soft",
-                    isCorrectOption && "border-success bg-success-soft",
-                    isWrongSelection && "border-danger bg-danger-soft",
-                    feedback && "cursor-default",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name={`question-${question.id}`}
-                    value={option.id}
-                    checked={selected}
-                    onChange={() => setSelectedOptionId(option.id)}
-                    className="mt-1 h-6 w-6 shrink-0 accent-[var(--color-accent)]"
-                  />
-                  <span>
-                    <span className="font-semibold text-muted">{optionIndex + 1}. </span>
-                    {option.text}
-                  </span>
-                </label>
-              );
-            })}
-          </fieldset>
+                return (
+                  <label
+                    key={option.id}
+                    className={cn(
+                      "flex min-h-14 cursor-pointer items-start gap-3 rounded-control border-2 px-4 py-3 text-lg leading-snug transition-colors",
+                      "border-line-strong bg-surface text-ink hover:bg-accent-soft",
+                      selected && !feedback && "border-accent bg-accent-soft",
+                      isCorrectOption && "border-success bg-success-soft",
+                      isWrongSelection && "border-danger bg-danger-soft",
+                      feedback && "cursor-default",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name={`question-${question.id}`}
+                      value={option.id}
+                      checked={selected}
+                      onChange={() => setSelectedOptionId(option.id)}
+                      className="mt-1 h-6 w-6 shrink-0 accent-[var(--color-accent)]"
+                    />
+                    <span>
+                      <span className="font-semibold text-muted">{optionIndex + 1}. </span>
+                      {option.text}
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          )}
 
           <div aria-live="polite" className="space-y-4">
             {feedback ? (
@@ -309,7 +407,10 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
                 variant={feedback.isCorrect ? "success" : "error"}
                 title={feedback.isCorrect ? "Верно" : "Неверно"}
               >
-                <p>{feedback.explanation}</p>
+                {!feedback.isCorrect && feedback.correctText ? (
+                  <p className="font-semibold">Загаданное слово: «{feedback.correctText}».</p>
+                ) : null}
+                {feedback.explanation ? <p>{feedback.explanation}</p> : null}
                 <p className="mt-2 text-base text-ink-soft">
                   {feedback.isCorrect ? "Начислено баллов: " : "Баллы за участие: "}
                   {feedback.xpAwarded}
@@ -320,6 +421,12 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
               </Alert>
             ) : null}
 
+            {notice ? (
+              <Alert variant="neutral" title="Обратите внимание">
+                {notice}
+              </Alert>
+            ) : null}
+
             {error ? (
               <Alert variant="error" title="Что-то не получилось">
                 {error}
@@ -327,7 +434,25 @@ export function AttemptPlayer({ attempt }: { attempt: AttemptState }) {
             ) : null}
           </div>
 
-          {!feedback ? (
+          {isGuessWord ? (
+            feedback ? (
+              isLast || answeredCount >= total ? (
+                <Button
+                  type="button"
+                  onClick={() => void finish()}
+                  disabled={finishing}
+                  fullWidth
+                  className="sm:w-auto"
+                >
+                  {finishing ? "Подводим итог…" : "Показать результат"}
+                </Button>
+              ) : (
+                <Button type="button" onClick={goNext} fullWidth className="sm:w-auto">
+                  Следующий вопрос
+                </Button>
+              )
+            ) : null
+          ) : !feedback ? (
             <Button
               type="button"
               onClick={() => void submitAnswer()}

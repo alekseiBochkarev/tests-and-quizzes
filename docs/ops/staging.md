@@ -88,7 +88,7 @@ Staging — это отдельный стенд с настоящим HTTPS, р
 cp .env.staging.example .env.staging
 ```
 
-Заполнить шесть значений:
+Заполнить значения (домен, почта, пароль стенда, секреты и юридические реквизиты):
 
 | Переменная | Как получить |
 |---|---|
@@ -98,6 +98,14 @@ cp .env.staging.example .env.staging
 | `STAGING_AUTH_HASH` | `docker run --rm caddy:2.11.9-alpine caddy hash-password --plaintext 'пароль'`; значение — в одинарных кавычках, `$` **не** удваивать (см. ниже) |
 | `POSTGRES_PASSWORD` | `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"` |
 | `AUTH_SECRET` | `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
+| `LEGAL_OPERATOR_NAME` | Владелец стенда для юридических страниц (заглушку из шаблона заменить) |
+| `LEGAL_CONTACT_EMAIL` | Рабочая почта для юридических страниц (не `example.com`/`example.ru`) |
+| `LEGAL_TERMS_VERSION` / `LEGAL_PRIVACY_VERSION` / `LEGAL_COOKIES_VERSION` | Версии документов без слова `draft`; после правки текстов версии поднимаются |
+
+Если `.env.staging` был создан до ACC-04, допишите в него юридические
+переменные из `.env.staging.example`: без `LEGAL_OPERATOR_NAME` и
+`LEGAL_CONTACT_EMAIL` compose не соберётся, а версии со словом `draft`
+приложение отклонит (staging работает с `APP_ENV=production`).
 
 Правила:
 
@@ -229,7 +237,7 @@ node scripts/smoke-staging.mjs --url http://localhost:3000 --mail-log logs/dev-m
 ```bash
 cd /srv/tests-and-quizzes
 git pull
-docker compose --env-file .env.staging -f docker-compose.staging.yml build app
+docker compose --env-file .env.staging -f docker-compose.staging.yml build app migrate
 docker compose --env-file .env.staging -f docker-compose.staging.yml run --rm migrate
 docker compose --env-file .env.staging -f docker-compose.staging.yml up -d app caddy
 docker image prune -f

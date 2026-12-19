@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  LEGAL_DEFAULT_CONTACT_EMAIL,
+  LEGAL_DEFAULT_OPERATOR_ADDRESS,
+  LEGAL_DEFAULT_OPERATOR_NAME,
+} from "@/lib/legal";
+
 /**
  * Валидация переменных окружения.
  *
@@ -87,6 +93,16 @@ const envSchema = z
     GUEST_ATTEMPTS_PER_24H: positiveInt(3),
     GUEST_COOKIE_TTL_DAYS: positiveInt(30),
 
+    // Реквизиты оператора для юридических страниц (ACC-04). В production
+    // заглушки запрещены проверкой ниже: их нужно заменить перед публикацией.
+    LEGAL_OPERATOR_NAME: z.string().trim().min(1).default(LEGAL_DEFAULT_OPERATOR_NAME),
+    LEGAL_OPERATOR_ADDRESS: z.string().trim().min(1).default(LEGAL_DEFAULT_OPERATOR_ADDRESS),
+    LEGAL_CONTACT_EMAIL: z
+      .string()
+      .trim()
+      .min(1)
+      .pipe(z.email("LEGAL_CONTACT_EMAIL: ожидается адрес почты"))
+      .default(LEGAL_DEFAULT_CONTACT_EMAIL),
     LEGAL_TERMS_VERSION: z.string().min(1).default("2026-11-09-draft"),
     LEGAL_PRIVACY_VERSION: z.string().min(1).default("2026-11-09-draft"),
     LEGAL_COOKIES_VERSION: z.string().min(1).default("2026-11-24-draft"),
@@ -108,6 +124,43 @@ const envSchema = z
         path: ["MAIL_TRANSPORT"],
         message: "MAIL_TRANSPORT=log запрещён при APP_ENV=production; укажите smtp",
       });
+    }
+
+    // ACC-04: нельзя опубликовать черновики юридических документов или
+    // оставить тестовые реквизиты оператора. Проверка действует только в
+    // production, чтобы локальная разработка и тесты работали без лишних vars.
+    if (value.APP_ENV === "production") {
+      const legalVersions = [
+        "LEGAL_TERMS_VERSION",
+        "LEGAL_PRIVACY_VERSION",
+        "LEGAL_COOKIES_VERSION",
+      ] as const;
+
+      for (const key of legalVersions) {
+        if (/draft/i.test(value[key])) {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: `${key}: черновик (draft) запрещён при APP_ENV=production; утвердите текст и укажите версию`,
+          });
+        }
+      }
+
+      if (value.LEGAL_OPERATOR_NAME === LEGAL_DEFAULT_OPERATOR_NAME) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["LEGAL_OPERATOR_NAME"],
+          message: "LEGAL_OPERATOR_NAME: укажите владельца сайта (оператора персональных данных)",
+        });
+      }
+
+      if (/@example\.(com|ru)$/i.test(value.LEGAL_CONTACT_EMAIL)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["LEGAL_CONTACT_EMAIL"],
+          message: "LEGAL_CONTACT_EMAIL: замените тестовый адрес на рабочий",
+        });
+      }
     }
   });
 

@@ -56,6 +56,24 @@ function assertContent() {
         if (!question.text || !question.explanation) {
           throw new Error(`Вопрос ${topic.slug}#${index + 1} без текста или объяснения`);
         }
+
+        // «Угадайте слово»: вместо вариантов — принятые ответы и подсказки.
+        if (Array.isArray(question.answers)) {
+          if (question.answers.length === 0 || question.answers.some((item) => !item.trim())) {
+            throw new Error(`Вопрос ${topic.slug}#${index + 1}: пустой список ответов`);
+          }
+          if (
+            question.hints !== undefined &&
+            (!Array.isArray(question.hints) || question.hints.some((item) => !item.trim()))
+          ) {
+            throw new Error(`Вопрос ${topic.slug}#${index + 1}: некорректные подсказки`);
+          }
+          if (Array.isArray(question.options)) {
+            throw new Error(`Вопрос ${topic.slug}#${index + 1}: у «Угадайте слово» не бывает вариантов`);
+          }
+          continue;
+        }
+
         if (!Array.isArray(question.options) || question.options.length !== 4) {
           throw new Error(`Вопрос ${topic.slug}#${index + 1}: нужно ровно 4 варианта`);
         }
@@ -121,14 +139,24 @@ async function fillTopicThemeKey(client, slug, topicId) {
 async function upsertQuestion(client, topic, question, index, topicId) {
   const questionId = `seed-q-${topic.slug}-${index + 1}`;
   const version = 1;
+  const isGuessWord = Array.isArray(question.answers);
+  const type = isGuessWord ? "GUESS_WORD" : "SINGLE_CHOICE";
+  // Публичные настройки формата: секретов здесь нет, ответ лежит в QuestionAnswer.
+  const payload = isGuessWord
+    ? JSON.stringify({
+        attempts: 2,
+        hints: Array.isArray(question.hints) && question.hints.length > 0 ? question.hints.length : 2,
+        letters: null,
+      })
+    : null;
 
   await client.query(
     `INSERT INTO "Question"
-       (id, "topicId", type, text, explanation, difficulty, status, "isDemo", "contentHash", version, "createdAt", "updatedAt")
-     VALUES ($1, $2, 'SINGLE_CHOICE', $3, $4, 2, 'PUBLISHED', true, $5, $6, $7, $7)
+       (id, "topicId", type, text, explanation, difficulty, status, "isDemo", "contentHash", version, payload, "createdAt", "updatedAt")
+     VALUES ($1, $2, $3, $4, $5, 2, 'PUBLISHED', true, $6, $7, $8, $9, $9)
      ON CONFLICT (id) DO UPDATE SET
        "topicId" = EXCLUDED."topicId",
-       type = 'SINGLE_CHOICE',
+       type = EXCLUDED.type,
        text = EXCLUDED.text,
        explanation = EXCLUDED.explanation,
        -- status и isDemo намеренно не перезаписываются: импорт реального
@@ -136,17 +164,41 @@ async function upsertQuestion(client, topic, question, index, topicId) {
        -- возвращать их в каталог.
        "contentHash" = EXCLUDED."contentHash",
        version = EXCLUDED.version,
+       payload = EXCLUDED.payload,
        "updatedAt" = EXCLUDED."updatedAt"`,
     [
       questionId,
       topicId,
+      type,
       question.text,
       question.explanation,
       `${topic.slug}-${index + 1}`,
       version,
+      payload,
       now,
     ],
   );
+
+  if (isGuessWord) {
+    // Формат мог смениться: старые варианты и секрет не должны остаться.
+    await client.query(`DELETE FROM "QuestionOption" WHERE "questionId" = $1`, [questionId]);
+
+    const accepted = question.answers.map((item) => item.trim()).filter(Boolean);
+    const hints = Array.isArray(question.hints) ? question.hints : [];
+    await client.query(
+      `INSERT INTO "QuestionAnswer" ("questionId", accepted, hints, "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $4)
+       ON CONFLICT ("questionId") DO UPDATE SET
+         accepted = EXCLUDED.accepted,
+         hints = EXCLUDED.hints,
+         "updatedAt" = EXCLUDED."updatedAt"`,
+      [questionId, accepted, hints, now],
+    );
+    return;
+  }
+
+  // Вопрос вернулся к обычному формату: секретный ответ больше не нужен.
+  await client.query(`DELETE FROM "QuestionAnswer" WHERE "questionId" = $1`, [questionId]);
 
   for (const [optionIndex, optionText] of question.options.entries()) {
     const optionId = `seed-o-${topic.slug}-${index + 1}-${optionIndex + 1}`;

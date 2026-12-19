@@ -182,12 +182,22 @@ export default async function TopicPage({ params }: PageProps) {
       ) : null}
 
       <div className="max-w-3xl">
-        <StartTraining
-          topicId={topic.id}
-          maxQuestions={topic.questionCount}
-          isRegistered={Boolean(user && !user.isGuest)}
-          reviewCount={reviewCount}
-        />
+        {topic.trainingQuestionCount > 0 ? (
+          <StartTraining
+            topicId={topic.id}
+            maxQuestions={topic.trainingQuestionCount}
+            isRegistered={Boolean(user && !user.isGuest)}
+            reviewCount={reviewCount}
+          />
+        ) : (
+          <Card className="space-y-3">
+            <h2 className="text-xl font-bold">Здесь только «Угадайте слово»</h2>
+            <p className="text-base leading-relaxed text-ink-soft">
+              В этой теме нет обычных вопросов с вариантами, поэтому тренировка не собирается.
+              Проходите готовый выпуск — он открывается по ссылке выше.
+            </p>
+          </Card>
+        )}
       </div>
 
       {theme === "magic" ? (

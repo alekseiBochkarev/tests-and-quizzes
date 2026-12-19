@@ -9,6 +9,7 @@ import { SkipLink } from "@/components/layout/SkipLink";
 import { CookieBanner } from "@/components/cookies/CookieBanner";
 import { authConfig } from "@/lib/auth/authConfig";
 import { COOKIE_CONSENT_COOKIE, parseCookieConsent } from "@/lib/cookies/consent";
+import { env } from "@/lib/env";
 import { TEXT_SIZE_COOKIE, parseTextSize } from "@/lib/textSize";
 
 import "./globals.css";
@@ -32,6 +33,7 @@ const ptSerif = PT_Serif({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(env.APP_URL),
   title: {
     default: "Тесты — проверьте себя",
     template: "%s — Тесты",

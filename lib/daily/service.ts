@@ -1,7 +1,7 @@
 import { isUniqueViolation } from "@/lib/auth/api";
 import { AttemptError, abandonAttempt, createAttemptRecord } from "@/lib/attempts/service";
 import { prisma } from "@/lib/db";
-import { AttemptMode, AttemptStatus, ContentStatus } from "@/lib/generated/prisma/enums";
+import { AttemptMode, AttemptStatus, ContentStatus, QuestionType } from "@/lib/generated/prisma/enums";
 
 import {
   DAILY_BONUS_XP,
@@ -130,7 +130,13 @@ export async function startDailyAttempt(
   const [user, questions] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
     prisma.question.findMany({
-      where: { status: ContentStatus.PUBLISHED, topic: { status: ContentStatus.PUBLISHED } },
+      where: {
+        status: ContentStatus.PUBLISHED,
+        // «Угадайте слово» выходит отдельным выпуском и не смешивается с
+        // обычными наборами (LRN-07).
+        type: QuestionType.SINGLE_CHOICE,
+        topic: { status: ContentStatus.PUBLISHED },
+      },
       select: { id: true, topicId: true },
     }),
   ]);

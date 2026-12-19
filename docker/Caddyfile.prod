@@ -1,0 +1,18 @@
+{
+	# production: настоящий сертификат Let's Encrypt для боевого домена.
+	email {$ACME_EMAIL}
+}
+
+{$PROD_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		# Остальные security-заголовки (CSP, HSTS, X-Frame-Options и т. д.)
+		# выставляет приложение в proxy.ts. Здесь только убираем подпись Caddy.
+		-Server
+	}
+
+	# Access-логи Caddy намеренно выключены: в ссылках подтверждения почты и
+	# сброса пароля есть токены в query string, им незачем попадать в файлы.
+	reverse_proxy app:3000
+}

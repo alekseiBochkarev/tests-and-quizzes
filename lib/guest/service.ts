@@ -87,6 +87,8 @@ export async function resolveAttemptUser(request: Request): Promise<AttemptUserR
   });
 
   await setGuestCookie(created.id);
+  // Метрика без персональных данных: только факт создания гостя.
+  console.info({ event: "guest_created" });
   return { status: "ok", user: toCurrentUser(created) };
 }
 

@@ -197,7 +197,7 @@ export default async function AttemptResultPage({ params }: PageProps) {
         )}
       </section>
 
-      {result.mistakes.length > 0 ? (
+      {result.mistakes.some((mistake) => mistake.type === "SINGLE_CHOICE") ? (
         <section className="space-y-3">
           <h2 className="text-2xl font-bold">Закрепить</h2>
           <p className="text-base text-ink-soft">

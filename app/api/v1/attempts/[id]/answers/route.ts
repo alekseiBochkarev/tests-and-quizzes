@@ -12,10 +12,17 @@ export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-const answerSchema = z.object({
-  questionId: z.string().min(1).max(64),
-  optionId: z.string().min(1).max(64),
-});
+const answerSchema = z
+  .object({
+    questionId: z.string().min(1).max(64),
+    /** Обычный вопрос: выбранный вариант. */
+    optionId: z.string().min(1).max(64).optional(),
+    /** «Угадайте слово»: введённое слово. */
+    text: z.string().trim().min(1).max(200).optional(),
+  })
+  .refine((value) => Boolean(value.optionId) !== Boolean(value.text), {
+    message: "Выберите вариант ответа или введите слово.",
+  });
 
 /** POST /api/v1/attempts/[id]/answers — проверить ответ на сервере. */
 export async function POST(request: Request, context: RouteContext) {
@@ -35,7 +42,10 @@ export async function POST(request: Request, context: RouteContext) {
 
   const parsed = answerSchema.safeParse(bodyResult.body);
   if (!parsed.success) {
-    return fail("validation_error", "Выберите вариант ответа.", { requestId, status: 400 });
+    return fail("validation_error", "Выберите вариант ответа или введите слово.", {
+      requestId,
+      status: 400,
+    });
   }
 
   try {

@@ -177,7 +177,7 @@ export async function mergeGuestProgress(
 ): Promise<MergeGuestResult> {
   if (!guestId || guestId === userId) return NO_MERGE;
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // Забираем гостя условно: второй параллельный merge получит 0 строк.
     const claimed = await tx.user.updateMany({
       where: { id: guestId, isGuest: true, deletedAt: null },
@@ -219,8 +219,8 @@ export async function mergeGuestProgress(
     await mergeDailyActivity(tx, guestId, userId);
     await recomputeUserStats(tx, userId);
 
-    // Интересы не переносим строками, а пересчитываем по уже перенесённым
-    // попыткам: агрегат гостя мог устареть, а история — источник правды.
+    // Наблюдения по темам не переносим строками, а пересчитываем по уже
+    // перенесённым попыткам: агрегат гостя мог устареть, а история — источник правды.
     await rebuildTopicAffinities(tx, userId);
 
     // Гость больше не нужен: остатки (согласия и т. п.) удаляются каскадом.
@@ -228,4 +228,11 @@ export async function mergeGuestProgress(
 
     return { merged: true, movedAttempts: movedAttempts.count };
   });
+
+  if (result.merged) {
+    // Метрика без персональных данных: сколько попыток перенесено.
+    console.info({ event: "guest_merged", movedAttempts: result.movedAttempts });
+  }
+
+  return result;
 }
